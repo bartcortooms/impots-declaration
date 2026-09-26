@@ -36,10 +36,13 @@ These are easy to miss and have real consequences:
    **10 years following** the loss year (notice 2042 p. 15). Losses from
    before `year - 10` are forfeit. If using `--prior-losses-eur`, exclude
    the expired bucket.
-4. **3VH vs 3WN-3WT.** Case **3VH** holds the residual moins-value
-   *de l'année* only. Prior-year carry-forwards keep their year-of-origin
-   case **3WN** (2013) … **3WT** (2024). Don't dump prior-year losses into
-   3VH or they collapse into one bucket and the 10-year aging gets lost.
+4. **3VH vs prior-year losses.** Case **3VH** holds the residual moins-value
+   *de l'année* only. Prior-year carry-forwards are tracked per year of
+   origin in **cadre 10** of the 2074 (`year − 10` … `year − 1`), and the
+   remainder after imputation goes to **cadre 12** (`year − 9` … `year`).
+   Don't dump prior-year losses into 3VH or the 10-year aging gets lost.
+   (Cases 3WN / 3WR / 3WS on the 2042 C are for plus-values *en report
+   d'imposition*, not for losses.)
 
 ## Dividends → Form 2047, section 200
 

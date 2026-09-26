@@ -289,12 +289,12 @@ def write_audit(
             lines.append(
                 f"  Solde restant reportable:             €{imp.remaining_eur:,.0f}"
             )
-            lines.append("    → conserve sa case d'origine 3WN-3WT (par année — limite 10 ans).")
+            lines.append(f"    → à reporter au cadre 12 du 2074 ({year - 9}-{year}, par année — limite 10 ans).")
         lines.append(f"  Plus-value nette (base abattement):   €{grouping.total_gain_eur:,.0f}")
         lines.append("")
         lines.append("  NB: 3VH (form 2042) = moins-value de l'année SEULEMENT, pas le report")
-        lines.append("      antérieur. Les pertes antérieures gardent leurs cases d'origine")
-        lines.append("      (3WN=2013 ... 3WT=2024) avec aging à 10 ans (notice 2042 p. 15).")
+        lines.append("      antérieur. Les pertes antérieures se suivent par année d'origine")
+        lines.append(f"      au cadre 10 du 2074 ({year - 10}-{year - 1}), aging à 10 ans (notice 2042 p. 15).")
         lines.append("")
     lines.append("## Abattement grouping (Form 2074-ABT line 1133)")
     for slot in grouping.slots:

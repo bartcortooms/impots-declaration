@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="N",
         help=(
             "Total carry-forward moins-values from prior years (sum across "
-            "cases 3WN-3WT on last year's 2042 main, by year of origin). "
+            "years in cadre 10 of this year's 2074 — i.e. cadre 12 of last year's). "
             "Per notice 2074-ABT, prior losses are imputed against this "
             "year's gross plus-value BEFORE the abattement is applied. "
             "Note: only the most recent 10 years are imputable — anything "

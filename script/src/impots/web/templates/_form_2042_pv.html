@@ -84,17 +84,18 @@
   </table>
 
   {% if bloc1133.loss_imputation.imputed_eur > 0 %}
-  <div class="app-aside" data-tag="↳ Moins-values antérieures (3WN-3WT)">
+  <div class="app-aside" data-tag="↳ Moins-values antérieures (2074 cadre 10)">
     <p>
       Vous avez imputé
       <strong>{{ bloc1133.loss_imputation.imputed_eur | fmt_int }}&nbsp;EUR</strong>
       de moins-values antérieures pour calculer 3VG.
     </p>
     <p>
-      Le formulaire en ligne demandera ce montant <em>par année d'origine</em>
-      dans les cases <strong>3WN</strong> (2013) à <strong>3WT</strong> ({{ year - 1 }}).
-      Renseignez les montants tels qu'ils figuraient sur votre déclaration de
-      l'an dernier, en décrémentant chaque case par la part imputée cette année.
+      Le détail <em>par année d'origine</em> se saisit au
+      <strong>cadre&nbsp;10 du 2074</strong> (années {{ year - 10 }} à {{ year - 1 }}),
+      en reprenant le cadre&nbsp;12 de votre 2074 de l'an dernier. Le solde
+      restant après imputation se reporte au cadre&nbsp;12
+      (années {{ year - 9 }} à {{ year }}).
     </p>
     {% if bloc1133.loss_imputation.remaining_eur > 0 %}
     <p>

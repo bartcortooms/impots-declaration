@@ -104,15 +104,15 @@
       <strong>{{ bloc1133.gross_gain_eur | fmt_int }}&nbsp;EUR</strong>
     </p>
     <p>
-      <strong>Moins-values antérieures déclarées</strong> (issues du report
-      des cases 3WN–3WT)&nbsp;:
+      <strong>Moins-values antérieures déclarées</strong> (cadre&nbsp;10
+      du 2074)&nbsp;:
       <strong>−{{ bloc1133.loss_imputation.prior_losses_declared_eur | fmt_int }}&nbsp;EUR</strong>
       {% if bloc1133.loss_imputation.remaining_eur > 0 %}
       → dont
       <strong>{{ bloc1133.loss_imputation.imputed_eur | fmt_int }}&nbsp;EUR</strong>
       imputées cette année,
       <strong>{{ bloc1133.loss_imputation.remaining_eur | fmt_int }}&nbsp;EUR</strong>
-      restent reportables dans leurs cases d'origine (3WN à 3WT, par année
+      restent reportables (cadre&nbsp;12 du 2074, par année
       d'origine — limite 10 ans).
       {% endif %}
     </p>
@@ -126,9 +126,9 @@
     <p class="muted-note">
       <strong>Rappel notice&nbsp;:</strong> case 3VH = moins-value
       <em>de l'année</em> seulement (résiduel après compensation
-      intra-année). Les reports antérieurs gardent leurs cases d'origine
-      3WN (2013) à 3WT (2024), avec une durée de vie de 10 ans —
-      au-delà, ils sont perdus.
+      intra-année). Les reports antérieurs se suivent par année d'origine
+      au cadre&nbsp;10 du 2074 ({{ year - 10 }} à {{ year - 1 }}), avec une durée
+      de vie de 10 ans — au-delà, ils sont perdus.
     </p>
   </div>
   {% endif %}
