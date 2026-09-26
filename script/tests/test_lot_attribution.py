@@ -10,7 +10,7 @@ from impots.lot_attribution import (
     attribute_sales,
     compute_consumed_lots,
 )
-from impots.sales import LotChunk, StockSale
+from impots.sales import LotChunk, StockSale, apply_lot_breakdown
 from impots.statement import Lot
 
 
@@ -173,3 +173,47 @@ def test_bracket_split_mixed_rates():
     slices = sale.bracket_split
     rates = sorted({sl.rate for sl in slices}, reverse=True)
     assert rates == [Decimal("0.65"), Decimal("0.50")]
+
+
+class _FixedFx:
+    def __init__(self, rates):
+        self._rates = rates
+
+    def rate(self, day):
+        return self._rates[day]
+
+
+def test_cost_converted_at_acquisition_date_rate():
+    """CE 13/09/2021 n° 443914: acquisition price at the acquisition-date
+    rate, sale price at the sale-date rate."""
+    sale = StockSale(
+        execution_date=date(2025, 8, 29),
+        order_number="O1",
+        plan="RSU",
+        fund="X - NASDAQ",
+        quantity=100,
+        sell_price_usd_per_share=Decimal("200"),
+        cost_basis_usd=Decimal("4000"),
+        fx_rate=Decimal("0.85"),
+    )
+    chunks = {
+        "O1": (
+            LotChunk(date(2015, 1, 1), 60, Decimal("40")),
+            LotChunk(date(2016, 1, 1), 40, Decimal("40")),
+        )
+    }
+    fx = _FixedFx({date(2015, 1, 1): Decimal("0.80"), date(2016, 1, 1): Decimal("0.90")})
+    [sale] = apply_lot_breakdown([sale], chunks, fx)
+    assert sale.cost_at_acquisition_fx
+    # 60 × 40 × 0.80 + 40 × 40 × 0.90 = 1920 + 1440
+    assert sale.total_cost_eur == Decimal("3360")
+    assert sale.total_sell_eur == Decimal("17000")
+    assert sale.gain_eur == Decimal("13640")
+    assert sum(s.gain_eur for s in sale.bracket_split) == Decimal("13640")
+
+
+def test_cost_falls_back_to_sale_date_rate_without_lots():
+    sale = _sale("O1", 10, date(2025, 1, 10))
+    sale = StockSale(**{**sale.__dict__, "cost_basis_usd": Decimal("100")})
+    assert not sale.cost_at_acquisition_fx
+    assert sale.total_cost_eur == Decimal("90")

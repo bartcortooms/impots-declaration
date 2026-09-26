@@ -327,9 +327,10 @@ def write_audit(
                 )
                 yrs = years_held_date_to_date(chunk.acquisition_date, s.execution_date)
                 rate = abattement_rate_for(yrs)
+                fx_note = f" fx={chunk.fx_rate}" if chunk.fx_rate is not None else ""
                 lines.append(
                     f"    lot {chunk.acquisition_date} qty={chunk.shares:>4} "
-                    f"cost/share=${chunk.cost_per_share_usd}  "
+                    f"cost/share=${chunk.cost_per_share_usd}{fx_note}  "
                     f"held {years:.2f}y → {int(rate*100)}%"
                 )
         lines.append("")
@@ -347,6 +348,15 @@ def write_audit(
     lines.append("  1042-S Box 7a (withholding) should match Total withholding USD.")
     lines.append("")
     lines.append("## Caveats")
+    if any(not s.cost_at_acquisition_fx for s in sales):
+        lines.append("  * WARNING: without lot dates (no --prior-statement), the acquisition")
+        lines.append("    cost is converted at the SALE-date FX rate. The legal rule is the")
+        lines.append("    acquisition (vesting) date rate (CE 13/09/2021 n° 443914;")
+        lines.append("    BOI-RPPM-PVBMI-20-10-20-20 § 170). F521 / F524 / 3VG / 3SG are")
+        lines.append("    therefore approximate. Re-run with --prior-statement.")
+    else:
+        lines.append("  * FX: acquisition cost converted per lot at the vesting-date rate;")
+        lines.append("    sale proceeds at the execution-date rate (CE 13/09/2021 n° 443914).")
     lines.append("  * Field 520 (prix d'acquisition unitaire) uses weighted average cost")
     lines.append("    across all source lots. The notice 2074 § 510 suggests identifiable")
     lines.append("    titres (lot-tagged shares) could be entered per-lot, which would")

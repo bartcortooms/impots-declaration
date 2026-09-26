@@ -66,6 +66,16 @@ class LotChunk:
     acquisition_date: date
     shares: int
     cost_per_share_usd: Decimal
+    # USD→EUR rate on the acquisition (vesting) date. The acquisition price
+    # must be converted at this rate, not the sale-date rate (CE 13/09/2021
+    # n° 443914; BOI-RPPM-PVBMI-20-10-20-20 § 170).
+    fx_rate: Decimal | None = None
+
+    @property
+    def cost_eur(self) -> Decimal:
+        if self.fx_rate is None:
+            raise ValueError(f"No acquisition-date FX rate for lot {self.acquisition_date}")
+        return self.cost_per_share_usd * self.shares * self.fx_rate
 
 
 @dataclass(frozen=True)
@@ -81,8 +91,10 @@ class BracketSlice:
 class StockSale:
     """One share sale, with all values needed for form 2074 + 2074-ABT.
 
-    Currency convention: `*_usd` are source-currency amounts; `*_eur` are
-    converted using the FX rate on the execution date.
+    Currency convention: `*_usd` are source-currency amounts. Sale-side
+    `*_eur` values use the FX rate on the execution date; the acquisition
+    cost uses each lot's acquisition-date rate when `lot_breakdown` is set
+    (the legal rule), and falls back to the execution-date rate otherwise.
     """
 
     # source
@@ -146,12 +158,27 @@ class StockSale:
         return _round(self.sell_price_eur_per_share * self.quantity, 0)
 
     @property
+    def cost_at_acquisition_fx(self) -> bool:
+        """True when the cost is converted at each lot's acquisition-date rate."""
+        return bool(self.lot_breakdown) and all(
+            c.fx_rate is not None for c in self.lot_breakdown
+        )
+
+    @property
     def cost_per_share_eur(self) -> Decimal:
+        if self.cost_at_acquisition_fx:
+            return _round(self.total_cost_eur / self.quantity, 2)
         return _round(self.cost_per_share_usd * self.fx_rate, 2)
 
     @property
     def total_cost_eur(self) -> Decimal:
-        """Field 521. Rounded to whole euros."""
+        """Field 521. Rounded to whole euros.
+
+        Each lot is converted at its acquisition-date rate when known;
+        otherwise the whole cost basis is converted at the sale-date rate
+        (inexact — see the audit caveat)."""
+        if self.cost_at_acquisition_fx:
+            return _round(sum(c.cost_eur for c in self.lot_breakdown), 0)
         return _round(self.cost_basis_usd * self.fx_rate, 0)
 
     @property
@@ -203,11 +230,12 @@ class StockSale:
             if not chunks:
                 continue
             qty = sum(c.shares for c in chunks)
-            gain_usd = sum(
-                (self.sell_price_usd_per_share - c.cost_per_share_usd) * c.shares
-                for c in chunks
-            )
-            gain_eur = _round(gain_usd * self.fx_rate, 0)
+            proceeds_eur = self.sell_price_usd_per_share * qty * self.fx_rate
+            if self.cost_at_acquisition_fx:
+                cost_eur = sum(c.cost_eur for c in chunks)
+            else:
+                cost_eur = sum(c.cost_per_share_usd * c.shares for c in chunks) * self.fx_rate
+            gain_eur = _round(proceeds_eur - cost_eur, 0)
             slices.append(BracketSlice(rate=rate, quantity=qty, gain_eur=gain_eur))
         return slices
 
@@ -246,15 +274,24 @@ class StockSale:
 
 
 def apply_lot_breakdown(
-    sales: list[StockSale], breakdown_by_order: dict[str, tuple[LotChunk, ...]]
+    sales: list[StockSale],
+    breakdown_by_order: dict[str, tuple[LotChunk, ...]],
+    fx: FxRates,
 ) -> list[StockSale]:
     """Return new sales with `lot_breakdown` set from a per-order mapping.
 
     Used after lot-attribution reconciliation: pass the consumed-lots/
-    sales attribution result through this to enrich each StockSale.
+    sales attribution result through this to enrich each StockSale. Each
+    chunk gets the USD→EUR rate of its acquisition date.
     """
     return [
-        replace(s, lot_breakdown=breakdown_by_order[s.order_number])
+        replace(
+            s,
+            lot_breakdown=tuple(
+                replace(c, fx_rate=fx.rate(c.acquisition_date))
+                for c in breakdown_by_order[s.order_number]
+            ),
+        )
         if s.order_number in breakdown_by_order
         else s
         for s in sales

@@ -210,6 +210,13 @@ def main(argv: list[str] | None = None) -> int:
             "           before 2018-01-01. See docs/USER_GUIDE.md → Acquisition dates.",
             file=sys.stderr,
         )
+    if not prior_statement_pdf:
+        print(
+            "  WARNING: no --prior-statement — acquisition cost is converted at the\n"
+            "           SALE-date FX rate instead of the vesting-date rate (the legal\n"
+            "           rule). F521 / 3VG / 3SG will be approximate.",
+            file=sys.stderr,
+        )
     withdrawals = parse_withdrawals(sales_csv)
     statement = parse_statement(statement_pdf)
     fx = FxRates.load(refresh=args.refresh_fx)
@@ -227,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         consumed = compute_consumed_lots(prior.lots, statement.lots)
         attributions = attribute_sales(sales=sales, consumed_lots=consumed)
         breakdown = {a.order_number: tuple(a.chunks) for a in attributions}
-        sales = apply_lot_breakdown(sales, breakdown)
+        sales = apply_lot_breakdown(sales, breakdown, fx)
         n_chunks = sum(len(a.chunks) for a in attributions)
         print(
             f"  lot attribution: {len(consumed)} consumed lots → {n_chunks} chunks "

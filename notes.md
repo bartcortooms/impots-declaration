@@ -43,6 +43,17 @@ These are easy to miss and have real consequences:
    Don't dump prior-year losses into 3VH or the 10-year aging gets lost.
    (Cases 3WN / 3WR / 3WS on the 2042 C are for plus-values *en report
    d'imposition*, not for losses.)
+5. **FX: two dates, not one.** The acquisition price (vest-date value) is
+   converted at the **vesting-date** rate, the sale price at the
+   **sale-date** rate; the currency gain in between is part of the taxable
+   plus-value. Computing the gain in USD and converting it once is wrong.
+   Sources: CE 13/09/2021 n° 443914 (Morgan Stanley shares bought and sold
+   in USD); BOI-RPPM-PVBMI-20-10-20-20 § 170 (acquisition) and
+   BOI-RPPM-PVBMI-20-10-10-10 § 20 (cession). The tool needs lot dates for
+   this, i.e. the prior-year statement (`--prior-statement`, auto-discovered
+   at `<year-1>/input/statement.pdf`); without it, it falls back to the
+   sale-date rate and warns. When you converted the USD cash to EUR after
+   the sale is irrelevant to this calculation.
 
 ## Dividends → Form 2047, section 200
 
