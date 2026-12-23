@@ -13,18 +13,18 @@
   function cleanValue(text) {
     text = text.trim();
     if (NUMERIC_RE.test(text)) {
-      // Strip thousand-separator whitespace from numeric values.
-      return text.replace(/\s/g, "");
+      // The form's fields take bare numbers: no thousands spaces, % or €.
+      return text.replace(/[\s%€]/g, "");
     }
     return text;
   }
 
   function showCopied(button) {
-    const original = button.textContent;
+    clearTimeout(button.resetTimer);
     button.textContent = "✓";
     button.classList.add("copied");
-    setTimeout(() => {
-      button.textContent = original;
+    button.resetTimer = setTimeout(() => {
+      button.textContent = "⧉";
       button.classList.remove("copied");
     }, 1200);
   }

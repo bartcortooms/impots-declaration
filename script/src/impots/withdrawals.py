@@ -25,6 +25,11 @@ PLAN_TO_FUND_HINT = {
 }
 
 
+_REQUIRED_COLUMNS = {
+    "Execution Date", "Order Number", "Plan", "Price", "Quantity", "Net Amount",
+}
+
+
 @dataclass(frozen=True)
 class WithdrawalRow:
     """One row from the activity CSV (after filtering out trailing disclaimer lines)."""
@@ -51,8 +56,12 @@ def _parse_money(s: str) -> Decimal:
 
 def parse(csv_path: Path | str) -> list[WithdrawalRow]:
     rows: list[WithdrawalRow] = []
-    with open(csv_path, newline="") as fp:
+    # utf-8-sig: Excel and some exports put a BOM before the first header.
+    with open(csv_path, newline="", encoding="utf-8-sig") as fp:
         reader = csv.DictReader(fp)
+        missing = _REQUIRED_COLUMNS - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"{csv_path}: missing column(s) {', '.join(sorted(missing))}")
         for raw in reader:
             execution_date_str = raw.get("Execution Date", "")
             if not execution_date_str or not execution_date_str[0].isdigit():

@@ -3,9 +3,10 @@
 The current parser is written against the Morgan Stanley StockPlan Connect
 "Account Summary" report (Full type, PDF, A4). The relevant sections are:
 - page 1: account summary header (we skip — derivable from elsewhere)
-- page 2: per-lot holdings as of year-end
-- page 3: activity log (sales, dividends, withholdings, cash transfers)
-- pages 3–N: per-sale withdrawal blocks (gross proceeds, fees, net proceeds)
+- page 2 onwards: per-lot holdings as of year-end
+- after it: activity log (sales, dividends, withholdings, cash transfers),
+  which can start and continue on any page
+- to the last page: per-sale withdrawal blocks (gross proceeds, fees, net proceeds)
 
 Adapting to other brokers would mean replacing this module entirely with a
 parser for that broker's PDF / CSV / API shape.
@@ -50,6 +51,11 @@ def _parse_qty(s: str) -> Decimal:
     return Decimal(cleaned)
 
 
+def as_quantity(value: Decimal) -> int | Decimal:
+    """A share count: int when whole, Decimal when fractional."""
+    return int(value) if value == value.to_integral_value() else value.normalize()
+
+
 @dataclass(frozen=True)
 class Lot:
     """One row of the year-end holdings table."""
@@ -59,7 +65,7 @@ class Lot:
     lot_id: str
     cost_basis_usd: Decimal
     cost_basis_per_share_usd: Decimal
-    shares: int
+    shares: int | Decimal
 
 
 @dataclass(frozen=True)
@@ -68,14 +74,14 @@ class Sale:
 
     date: date
     fund: str
-    quantity: int  # positive (we store qty sold)
+    quantity: int | Decimal  # positive (we store qty sold)
     share_price_usd: Decimal
     cost_basis_usd: Decimal  # absolute value of Book Value column
 
 
 @dataclass(frozen=True)
 class DividendPayment:
-    """A 'Dividend (Cash)' row, paired with its 'IRS Withholding' row.
+    """A 'Dividend (Cash)' row, paired with its 'IRS Withholding' row if any.
 
     `gross_usd` is the dividend amount declared (the 'Dividend (Cash)' line).
     `withholding_usd` is the absolute value of the matching withholding line.
@@ -122,8 +128,9 @@ class Statement:
 def parse(pdf_path: Path | str) -> Statement:
     with pdfplumber.open(str(pdf_path)) as pdf:
         period_start, period_end = _parse_summary_period(pdf.pages[0])
-        lots = _parse_holdings(pdf.pages[1])
-        sales, dividends = _parse_activity(pdf.pages[2])
+        lots = _parse_holdings(pdf.pages)
+        sales, dividends = _parse_activity(pdf.pages)
+        _check_nothing_missed(pdf.pages, sales, dividends)
         withdrawals = _parse_withdrawal_blocks(pdf.pages)
     return Statement(
         period_start=period_start,
@@ -135,6 +142,22 @@ def parse(pdf_path: Path | str) -> Statement:
     )
 
 
+def _check_nothing_missed(pages, sales: list[Sale], dividends: list[DividendPayment]) -> None:
+    """Compare the parsed rows with the plain page text, so that a layout change
+    causes an error instead of an incomplete declaration."""
+    text = "\n".join(page.extract_text() or "" for page in pages).replace(ZWSP, "")
+    for label, pattern, parsed in (
+        ("dividends", r"^\d{2}-\w{3}-\d{4} Dividend \(Cash\)", len(dividends)),
+        ("sales", r"^\d{2}-\w{3}-\d{4} Sale\b", len(sales)),
+    ):
+        expected = len(re.findall(pattern, text, re.M))
+        if expected != parsed:
+            raise ValueError(
+                f"The statement text shows {expected} {label}, but {parsed} were read "
+                f"from its tables. The PDF layout may have changed."
+            )
+
+
 def _parse_summary_period(page) -> tuple[date, date]:
     text = page.extract_text()
     m = re.search(r"Summary Period:\s*(\d{2}-\w{3}-\d{4})\s*to\s*(\d{2}-\w{3}-\d{4})", text)
@@ -143,95 +166,104 @@ def _parse_summary_period(page) -> tuple[date, date]:
     return _parse_date(m.group(1)), _parse_date(m.group(2))
 
 
-def _parse_holdings(page) -> list[Lot]:
-    table = page.extract_tables()[0]
+_DATE_RE = re.compile(r"^\d{2}-\w{3}-\d{4}$")
+
+
+def _parse_holdings(pages) -> list[Lot]:
+    """Read lot rows from every holdings table, wherever it is or continues.
+
+    A lot row is recognised by its shape: ten columns, '<TICKER> - <EXCHANGE>'
+    and an acquisition date. Header, subtotal and activity rows don't match.
+    """
     lots = []
-    for row in table:
-        if not row or not row[0]:
-            continue
+    for row in _table_rows(pages, columns=10):
         fund = _clean(row[0])
-        if not fund.endswith("- NASDAQ"):
-            # skip header rows ('Summary of...', 'Fund', 'Type of Money: ...') and totals
+        if " - " not in fund or not _DATE_RE.match(_clean(row[1])):
             continue
-        acq_date = _parse_date(row[1])
-        lot_id = _clean(row[2])
         # row[3]: 'Long Term' / 'Short Term' (we ignore — all are long term)
         # row[4]: Gain/Loss (USD) — derived, we don't keep
-        cost_basis = _parse_money(row[5])
-        cost_basis_per_share = _parse_money(row[6])
-        shares = int(_parse_qty(row[7]))
         lots.append(
             Lot(
                 fund=fund,
-                acquisition_date=acq_date,
-                lot_id=lot_id,
-                cost_basis_usd=cost_basis,
-                cost_basis_per_share_usd=cost_basis_per_share,
-                shares=shares,
+                acquisition_date=_parse_date(row[1]),
+                lot_id=_clean(row[2]),
+                cost_basis_usd=_parse_money(row[5]),
+                cost_basis_per_share_usd=_parse_money(row[6]),
+                shares=as_quantity(_parse_qty(row[7])),
             )
         )
     return lots
 
 
-def _parse_activity(page) -> tuple[list[Sale], list[DividendPayment]]:
-    table = page.extract_tables()[0]
+def _table_rows(pages, *, columns: int):
+    for page in pages:
+        for table in page.extract_tables():
+            for row in table:
+                if row and len(row) == columns and row[0]:
+                    yield row
+
+
+def _parse_activity(pages) -> tuple[list[Sale], list[DividendPayment]]:
+    """Read the activity log, which may start and continue on any page.
+
+    The current fund and a dividend awaiting its withholding row carry over
+    from one page to the next.
+    """
     sales: list[Sale] = []
     dividends: list[DividendPayment] = []
 
     current_fund: str | None = None
-    pending_dividend: tuple[date, str, Decimal] | None = None  # (date, fund, gross)
+    pending: tuple[date, str, Decimal] | None = None  # (date, fund, gross)
 
-    for row in table:
-        if not row or not row[0]:
-            continue
+    def flush_pending() -> None:
+        """Keep a dividend that had no withholding row, with zero tax withheld."""
+        nonlocal pending
+        if pending is not None:
+            div_date, div_fund, gross = pending
+            dividends.append(DividendPayment(div_date, div_fund, gross, Decimal(0)))
+            pending = None
+
+    for row in _table_rows(pages, columns=8):
         first = _clean(row[0])
         if first.startswith("Fund:"):
+            flush_pending()
             current_fund = first.removeprefix("Fund:").strip()
-            pending_dividend = None
             continue
+        if not _DATE_RE.match(first):
+            continue  # headers
         activity = _clean(row[1])
-        if not activity or first in ("Entry Date", "Activity"):
-            continue
-        if current_fund is None:
-            continue
+
+        if activity in ("Sale", "Dividend (Cash)", "IRS Nonresident Alien Withholding"):
+            if current_fund is None:
+                raise ValueError(f"Activity row before any 'Fund:' header: {row}")
 
         if activity == "Sale":
-            assert current_fund != "Cash - USD", f"unexpected sale under Cash fund: {row}"
+            if current_fund == "Cash - USD":
+                raise ValueError(f"Unexpected sale under Cash fund: {row}")
             sales.append(
                 Sale(
                     date=_parse_date(row[0]),
                     fund=current_fund,
-                    quantity=abs(int(_parse_qty(row[4]))),
+                    quantity=as_quantity(abs(_parse_qty(row[4]))),
                     share_price_usd=_parse_money(row[5]),
                     cost_basis_usd=abs(_parse_money(row[6])),
                 )
             )
         elif activity == "Dividend (Cash)":
-            pending_dividend = (
-                _parse_date(row[0]),
-                current_fund,
-                _parse_money(row[3]),
-            )
+            flush_pending()
+            pending = (_parse_date(row[0]), current_fund, _parse_money(row[3]))
         elif activity == "IRS Nonresident Alien Withholding":
-            if pending_dividend is None:
+            if pending is None:
                 raise ValueError(f"Withholding row without preceding dividend: {row}")
-            div_date, div_fund, gross = pending_dividend
-            assert _parse_date(row[0]) == div_date
-            assert current_fund == div_fund
-            withholding = abs(_parse_money(row[3]))
+            div_date, div_fund, gross = pending
+            if _parse_date(row[0]) != div_date:
+                raise ValueError(f"Withholding date differs from its dividend ({div_date}): {row}")
             dividends.append(
-                DividendPayment(
-                    date=div_date,
-                    fund=div_fund,
-                    gross_usd=gross,
-                    withholding_usd=withholding,
-                )
+                DividendPayment(div_date, div_fund, gross, abs(_parse_money(row[3])))
             )
-            pending_dividend = None
+            pending = None
 
-    if pending_dividend is not None:
-        raise ValueError(f"Dividend without matching withholding: {pending_dividend}")
-
+    flush_pending()
     return sales, dividends
 
 

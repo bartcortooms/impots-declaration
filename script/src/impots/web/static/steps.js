@@ -12,8 +12,6 @@
  * Keyboard:
  *   ← / →               → previous / next
  *   1–9, 0              → jump to step 1–9 / 10
- *   ?                   → toggle legend
- *   Esc                 → close legend
  */
 (function () {
   "use strict";
@@ -291,7 +289,8 @@
       if (i === stepIdx) btn.classList.add("active");
       if (i < stepIdx) btn.classList.add("done");
       btn.innerHTML = `<span class="step-label">${s.short}</span>`;
-      btn.title = s.label + " (touche " + ((i + 1) % 10) + ")";
+      // Only the first ten steps have a number key.
+      btn.title = s.label + (i < 10 ? " (touche " + ((i + 1) % 10) + ")" : "");
       btn.addEventListener("click", () => navigate(i, 0));
       stepsRow.appendChild(btn);
     });

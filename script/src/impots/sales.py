@@ -20,7 +20,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from .fx import FxRates
-from .statement import Sale as StatementSale, Statement, WithdrawalBlock
+from .statement import Sale as StatementSale, Statement, WithdrawalBlock, as_quantity
 from .tax_rules import ABATTEMENT_ACQUISITION_CUTOFF
 from .withdrawals import WithdrawalRow
 
@@ -32,6 +32,9 @@ from .withdrawals import WithdrawalRow
 ABATTEMENT_RATE_8YR = Decimal("0.65")
 ABATTEMENT_RATE_2YR = Decimal("0.50")
 ABATTEMENT_RATE_NONE = Decimal("0")
+
+# 2074-ABT N01 limit (form 2074 field 511 allows 40).
+MAX_DESCRIPTION = 30
 
 
 def _round(value: Decimal, places: int) -> Decimal:
@@ -85,7 +88,7 @@ class LotChunk:
     """One chunk of one acquisition lot attributed to a sale."""
 
     acquisition_date: date
-    shares: int
+    shares: int | Decimal
     cost_per_share_usd: Decimal
     # USD→EUR rate on the acquisition (vesting) date. The acquisition price
     # must be converted at this rate, not the sale-date rate (CE 13/09/2021
@@ -104,7 +107,7 @@ class BracketSlice:
     """A sale's gain in one abattement bracket (after lot-FIFO attribution)."""
 
     rate: Decimal  # 0.00 / 0.50 / 0.65
-    quantity: int
+    quantity: int | Decimal
     gain_eur: Decimal
 
 
@@ -123,7 +126,7 @@ class StockSale:
     order_number: str
     plan: str  # broker-specific plan label, e.g. 'RSU Class A'
     fund: str  # broker-specific fund label, e.g. '<TICKER> - <EXCHANGE>'
-    quantity: int
+    quantity: int | Decimal
 
     # USD numbers
     sell_price_usd_per_share: Decimal
@@ -264,9 +267,30 @@ class StockSale:
         return slices
 
     @property
+    def gain_slices(self) -> list[BracketSlice]:
+        """`bracket_split` as N05 needs it: no negative amount, sum = gain_eur.
+
+        Within a profitable sale, a lot sold at a loss (and any rounding
+        difference) is set off against the lowest-rate brackets first. A losing
+        sale has no slices.
+        """
+        if self.gain_eur <= 0:
+            return []
+        slices = [replace(s, gain_eur=max(s.gain_eur, Decimal(0))) for s in self.bracket_split]
+        excess = sum((s.gain_eur for s in slices), Decimal(0)) - self.gain_eur
+        for i in reversed(range(len(slices))):  # lowest rate is last
+            cut = min(excess, slices[i].gain_eur)
+            slices[i] = replace(slices[i], gain_eur=slices[i].gain_eur - cut)
+            excess -= cut
+        return slices
+
+    @property
     def abattement_eur(self) -> Decimal:
-        """Field N08 / bloc 1133 col F. Matches the online form's auto-calc:
-        N08 = sum of N07 across brackets, where N07 = round(N05 × N06, 0).
+        """Abattement on this sale alone, before any loss is set off against it
+        (see abattement.group_sales for the amounts to declare). Zero for a loss.
+
+        Matches the online form's auto-calc: N08 = sum of N07 across brackets,
+        where N07 = round(N05 × N06, 0).
 
         For single-bracket sales (the common case), N05 = sale.gain_eur (= N02),
         so abattement = round(gain_eur × rate, 0). Using bracket_split's
@@ -274,7 +298,7 @@ class StockSale:
         (e.g. gain_usd × fx = 10800.97 → 10801; × 65% = 7020.65 → 7021,
         whereas form auto-calcs 10800 × 65% = 7020).
         """
-        return sum((_round(s.gain_eur * s.rate, 0) for s in self.bracket_split), Decimal(0))
+        return sum((_round(s.gain_eur * s.rate, 0) for s in self.gain_slices), Decimal(0))
 
     @property
     def has_post_2018_lots(self) -> bool:
@@ -295,10 +319,13 @@ class StockSale:
         "Actions" prefix is dropped (redundant — the section already
         declares we list valeurs mobilières); broker is abbreviated to
         "MSSB" (Morgan Stanley Smith Barney) since the full name would
-        already overflow on its own.
+        already overflow on its own. A plan name that is too long is cut.
         """
         ticker = self.fund.split(" - ")[0] if " - " in self.fund else self.fund
-        return f"{ticker} ({self.plan}) - MSSB"
+        room = MAX_DESCRIPTION - len(f"{ticker} () - MSSB")
+        if room < 1:
+            return f"{ticker[:MAX_DESCRIPTION - len(' - MSSB')]} - MSSB"
+        return f"{ticker} ({self.plan[:room].rstrip()}) - MSSB"
 
 
 def apply_lot_breakdown(
@@ -342,6 +369,7 @@ def build_sales(
     by_order: dict[str, WithdrawalBlock] = {w.reference_number: w for w in statement.withdrawals}
 
     sales: list[StockSale] = []
+    unmatched = list(statement.sales)
     for row in withdrawals:
         if not row.is_share_sale:
             continue
@@ -351,7 +379,8 @@ def build_sales(
                 f"No withdrawal block in statement for order {row.order_number}; "
                 f"is statement.pdf for the right year?"
             )
-        statement_sale = _find_matching_statement_sale(statement.sales, block, row)
+        statement_sale = _find_matching_statement_sale(unmatched, block, row)
+        unmatched = [s for s in unmatched if s is not statement_sale]
         if acquired_before is not None:
             rate = abattement_rate_for_cutoff(acquired_before, row.execution_date)
         else:
@@ -362,12 +391,18 @@ def build_sales(
                 order_number=row.order_number,
                 plan=row.plan,
                 fund=statement_sale.fund,  # canonical fund from statement
-                quantity=int(row.quantity),
+                quantity=as_quantity(row.quantity),
                 sell_price_usd_per_share=row.price_usd,
                 cost_basis_usd=statement_sale.cost_basis_usd,
                 fx_rate=fx.rate(row.execution_date),
                 abattement_rate=rate,
             )
+        )
+    if unmatched:
+        listing = "; ".join(f"{s.date} {s.fund} qty={s.quantity}" for s in unmatched)
+        raise ValueError(
+            f"The statement has {len(unmatched)} sale(s) missing from the sales CSV: {listing}. "
+            f"Export the CSV again for the full year, or add the missing line(s)."
         )
     sales.sort(key=lambda s: s.execution_date)
     return sales
@@ -388,7 +423,7 @@ def _find_matching_statement_sale(
         for s in statement_sales
         if s.date == block.settlement_date
         and s.fund == block.fund
-        and s.quantity == int(csv_row.quantity)
+        and s.quantity == csv_row.quantity
     ]
     if len(candidates) == 1:
         return candidates[0]

@@ -32,11 +32,11 @@
         Nombre d'opérations pour lesquelles vous souhaitez calculer un
         abattement pour durée de détention de <strong>droit commun</strong>
       </span>
-      <span class="form-input-inline computed">{{ sales | length }}</span>
+      <span class="form-input-inline computed">{{ bloc1133.fiches | length }}</span>
       <span class="status-badge todo">À saisir</span>
     </div>
     <div class="sub-explain">
-      {{ sales | length }} cession{{ 's' if sales | length > 1 else '' }} en {{ year }}.
+      {{ bloc1133.fiches | length }} cession{{ 's' if bloc1133.fiches | length > 1 else '' }} avec abattement, sur {{ sales | length }} en {{ year }}.
       Le taux d'abattement par cession (0 % / 50 % / 65 %) est détaillé dans la fiche ci-dessous.
     </div>
   </div>

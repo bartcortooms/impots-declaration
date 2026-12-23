@@ -35,7 +35,7 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
             "FX rate (USD→EUR)",
             "Sell price EUR/share", "Total sell EUR",
             "Cost/share EUR", "Total cost EUR",
-            "Gain EUR", "Abattement rate", "Abattement EUR",
+            "Gain EUR", "Abattement rate", "Abattement EUR (before losses)",
         ])
         for s in sales:
             writer.writerow([
@@ -97,18 +97,28 @@ def write_form_2074_fields(path: Path, sales: list[StockSale]) -> None:
             ])
 
 
-def write_form_2074_abt_fiche(path: Path, sales: list[StockSale]) -> None:
-    """Per-sale entries for the fiche 2074-ABT helper.
+def fiche_letter(index: int) -> str:
+    """Spreadsheet-style label: A … Z, AA, AB, …"""
+    label = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        label = chr(ord("A") + rest) + label
+    return label
 
-    The fiche has 2 slots per page and supports unlimited pages — one slot per
-    sale is fine, no grouping needed at this stage. The N08 (abattement) output
-    of each slot feeds bloc 1133 of form 2074.
+
+def write_form_2074_abt_fiche(path: Path, grouping: AbattementGrouping) -> None:
+    """Entries for the fiche 2074-ABT helper: one per sale with an abattement.
+
+    The fiche has 2 slots per page and supports unlimited pages, so no grouping
+    is needed at this stage. The N08 (abattement) output of each slot feeds
+    bloc 1133 of form 2074.
 
     Field mapping (notice 2074-ABT page 2):
       N01 = description of the security
-      N02 = plus-value (= Field 524 from cadre 5)
+      N02 = plus-value after losses are set off
       N03 = number of titres sold
-      N05 = plus-value in the bracket matching the sale's holding period
+      N04 / N05 = titres and plus-value per holding-period bracket
       N07 = N06 × N05 (computed, shown with decimal)
       N08 = round-half-up(N07) — final abattement entered on form 2074 bloc 1133
 
@@ -119,38 +129,37 @@ def write_form_2074_abt_fiche(path: Path, sales: list[StockSale]) -> None:
         writer = csv.writer(fp)
         writer.writerow([
             "Slot", "N01 Désignation",
-            "N02 Plus-value EUR", "N03 Nombre titres",
+            "N02 Plus-value EUR", "N03 Nombre titres", "N04 Titres bracket",
             "N05 Plus-value bracket EUR", "N06 Rate", "N07 Abattement (brut)",
             "N08 Abattement (arrondi)",
         ])
-        slot_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        for i, sale in enumerate(sales):
-            slot = f"Titre {slot_letters[i]}"
-            for j, b in enumerate(sale.bracket_split):
+        for i, r in enumerate(grouping.fiches):
+            for j, b in enumerate(r.brackets):
                 writer.writerow([
-                    slot,
-                    sale.description,
-                    _fmt(sale.gain_eur, 0),
-                    sale.quantity,
+                    f"Titre {fiche_letter(i)}",
+                    r.sale.description,
+                    _fmt(r.net_gain_eur, 0),
+                    r.sale.quantity,
+                    b.quantity,
                     _fmt(b.gain_eur, 0),
                     _fmt(b.rate, 2),
                     _fmt(b.rate * b.gain_eur, 2),
-                    _fmt(sale.abattement_eur, 0) if j == 0 else "",
+                    _fmt(r.abattement_eur, 0) if j == 0 else "",
                 ])
 
 
 def write_form_2074_bloc1133(path: Path, grouping: AbattementGrouping) -> None:
-    """Form 2074 cadre 11 bloc 1133 — the 3-slot compensation table.
+    """Form 2074 cadre 11 bloc 1133 — the 3-slot compensation table, columns A–F.
 
-    Each line aggregates one or more fiche slots from `form_2074_abt_fiche.csv`.
-    Three slots (Titres A/B/C) per abattement category; this tool currently
-    only emits the "droit commun" column (col F).
+    Each line aggregates one or more profitable sales. Losing sales appear only
+    through the losses set off in column B, or in case 3VH if unused.
     """
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
         writer.writerow([
             "Slot", "Description", "Sales in slot",
-            "Total gain EUR (col A/E)", "Abattement EUR (col F)",
+            "A Plus-value EUR", "B Moins-values de l'année", "C (A−B)",
+            "D Moins-values antérieures", "E (C−D)", "F Abattement EUR",
         ])
         for slot in grouping.slots:
             constituents = "; ".join(
@@ -161,27 +170,24 @@ def write_form_2074_bloc1133(path: Path, grouping: AbattementGrouping) -> None:
                 slot.name,
                 slot.description,
                 constituents,
+                _fmt(slot.gross_gain_eur, 0),
+                _fmt(slot.year_loss_eur, 0),
+                _fmt(slot.gain_after_year_losses_eur, 0),
+                _fmt(slot.prior_loss_eur, 0),
                 _fmt(slot.total_gain_eur, 0),
                 _fmt(slot.total_abattement_eur, 0),
             ])
         writer.writerow([])
         writer.writerow([
-            "Totaux",
-            "Sum of all slots",
-            f"{len(_flatten(grouping))} sales total",
+            "Totaux", "Sum of all slots", f"{len(grouping.results)} sales total",
+            "", "", "", "",
             _fmt(grouping.total_gain_eur, 0),
             _fmt(grouping.total_abattement_eur, 0),
         ])
         writer.writerow([])
-        writer.writerow(["Report to:", "case 3VG", "(total gain after compensation)", "", ""])
-        writer.writerow(["Report to:", "case 3SG", "(total abattement de droit commun)", "", ""])
-
-
-def _flatten(grouping: AbattementGrouping):
-    out = []
-    for slot in grouping.slots:
-        out.extend(slot.constituent_sales)
-    return out
+        writer.writerow(["Report to:", "case 3VG", _fmt(grouping.total_gain_eur, 0)])
+        writer.writerow(["Report to:", "case 3SG", _fmt(grouping.total_abattement_eur, 0)])
+        writer.writerow(["Report to:", "case 3VH", _fmt(grouping.unused_year_loss_eur, 0)])
 
 
 def write_dividends_raw(path: Path, lines: list[DividendLine]) -> None:
@@ -267,26 +273,23 @@ def write_audit(
     lines.append(f"  Sales: {len(sales)}")
     total_gain_usd = sum((s.gain_usd for s in sales), Decimal(0))
     total_gain_eur = sum((s.gain_eur for s in sales), Decimal(0))
-    total_abat_eur = sum((s.abattement_eur for s in sales), Decimal(0))
     lines.append(f"  Total gain USD: ${total_gain_usd:,.2f}")
-    lines.append(f"  Total gain EUR (cadre 5 § 510, gross): €{total_gain_eur:,.2f}")
+    lines.append(f"  Total gain EUR (cadre 5 § 510, gains − losses): €{total_gain_eur:,.0f}")
     imp = grouping.loss_imputation
-    if imp.imputed_eur > 0:
-        lines.append(f"  − Moins-values antérieures imputées:    €{imp.imputed_eur:,.0f}  (see section below)")
-        lines.append(f"  Plus-value nette (bloc 1133 col. E):    €{grouping.total_gain_eur:,.0f}")
-        lines.append(f"  Total abattement EUR:                   €{grouping.total_abattement_eur:,.0f}")
-        net_taxable = grouping.total_gain_eur - grouping.total_abattement_eur
-    else:
-        lines.append(f"  Total abattement EUR: €{total_abat_eur:,.0f}")
-        net_taxable = total_gain_eur - total_abat_eur
+    lines.append(f"    Plus-values (cadre 9 PV):             €{grouping.gross_gain_eur:,.0f}")
+    lines.append(f"    Moins-values (cadre 9 MV):            €{grouping.year_losses_eur:,.0f}")
+    lines.append(f"    Moins-values antérieures imputées:    €{imp.imputed_eur:,.0f}")
+    lines.append(f"  3VG (bloc 1133 col. E):                 €{grouping.total_gain_eur:,.0f}")
+    lines.append(f"  3SG (bloc 1133 col. F):                 €{grouping.total_abattement_eur:,.0f}")
+    lines.append(f"  3VH (unused losses of the year):        €{grouping.unused_year_loss_eur:,.0f}")
+    net_taxable = grouping.total_gain_eur - grouping.total_abattement_eur
     rates = sorted({b.rate for s in sales for b in s.bracket_split})
     rate_str = ", ".join(f"{int(r*100)}%" for r in rates)
     lines.append(f"  Rate(s) applied: {rate_str if rate_str else 'n/a'}")
-    lines.append(f"  Net taxable plus-value EUR (col. H): €{net_taxable:,.2f}")
+    lines.append(f"  Net taxable plus-value EUR (3VG − 3SG, with 2OP): €{net_taxable:,.2f}")
     lines.append("")
     if imp.prior_losses_declared_eur > 0:
         lines.append("## Moins-values imputées avant abattement")
-        lines.append(f"  Plus-value brute (avant imputation): €{grouping.gross_gain_eur:,.0f}")
         lines.append(f"  Moins-values antérieures déclarées:   €{imp.prior_losses_declared_eur:,.0f}")
         lines.append(f"  Imputées cette année:                 €{imp.imputed_eur:,.0f}")
         if imp.remaining_eur > 0:
@@ -304,7 +307,7 @@ def write_audit(
     for slot in grouping.slots:
         n = len(slot.constituent_sales)
         lines.append(f"  {slot.name}: {slot.description} ({n} sale{'s' if n > 1 else ''})")
-        if imp.imputed_eur > 0 and slot.gross_gain_eur != slot.total_gain_eur:
+        if slot.gross_gain_eur != slot.total_gain_eur:
             lines.append(
                 f"    gross EUR: €{slot.gross_gain_eur:,.2f} → net EUR: "
                 f"€{slot.total_gain_eur:,.2f}  abattement: €{slot.total_abattement_eur:,.0f}"

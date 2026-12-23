@@ -70,7 +70,7 @@ uv run build-declaration <year> --all-acquired-before 2018-01-01
 
 This computes the *abattement de durée de détention* per sale from
 `sale_date − cutoff_date`. See [Acquisition dates](#acquisition-dates)
-below for the three modes (default, cutoff flag, per-lot CSV) and how
+below for the three modes (default, cutoff date, per lot) and how
 to pick the right cutoff.
 
 Concrete example for tax year 2026:
@@ -86,9 +86,11 @@ personal-data/<year>/output/
 ├── declaration.html             ← open in a browser
 ├── audit.txt                    ← cross-check vs broker withholding summary
 ├── form_2047.csv
-├── form_2074.csv
-├── fiche_2074_abt.csv
-└── bloc_1133.csv
+├── form_2074_fields.csv
+├── form_2074_abt_fiche.csv
+├── form_2074_bloc1133.csv
+├── stock_sales.csv             ← per-sale detail
+└── dividends_raw.csv           ← per-payment detail
 ```
 
 Open `declaration.html` in your browser (works over `file://` — no server
@@ -135,9 +137,24 @@ your sales actually drew from older lots than the cutoff suggests.
 A cutoff later than 2018-01-01 always gives 0%, since the shares sold may
 then be post-2018 lots.
 
-**(c) Per-lot CSV (not yet implemented)** — for portfolios mixing
-pre-/post-2018 lots, or sales straddling a rate bracket. Will need a
-manual `acquisitions.csv` listing each block.
+**(c) Per-lot, from two year-end statements — the most accurate.**
+Put the previous year's statement at
+`personal-data/<year-1>/input/statement.pdf`, or pass
+`--prior-statement path/to/statement.pdf`. The tool compares the two lot
+tables to find which lots were sold, applies 0% / 50% / 65% per lot, and
+converts each lot's cost at the exchange rate of its vesting date. This mode
+is used automatically when the file is there, and overrides (b).
+
+It cannot work when you sold shares that vested during the same year, because
+their lots are in neither statement. The tool then stops; re-run with
+`--no-prior-statement` and mode (b).
+
+## Losses
+
+Sales at a loss are set off against the year's gains, then
+`--prior-losses-eur` (losses carried forward) against what is left. You may
+choose which gains absorb the losses; the tool uses those with the lowest
+abattement first. Unused losses of the year are shown in case 3VH.
 
 ---
 
@@ -200,6 +217,13 @@ year you declare is newer than the forms it was checked against. See
 
 ## Troubleshooting
 
+**"The statement text shows N dividends, but M were read".** The layout of
+the PDF changed and the parser would have missed rows. Don't file from that
+output; `script/src/impots/statement.py` needs an update.
+
+**"The statement has N sale(s) missing from the sales CSV".** The CSV
+doesn't cover the whole year. Export it again.
+
 **"No records found" / empty PDF.** Some brokers offer multiple report
 types under similar names. For Morgan Stanley specifically, make sure
 you pick **Account Summary** rather than a vesting-only report (the
@@ -228,8 +252,10 @@ applied. Verify against the statement line by line.
 - It does not file the declaration for you. You still have to type the
   values into impots.gouv.fr (the copy buttons help).
 - It does not handle stock options (only RSUs / unit-style awards).
-- It does not yet handle mixed pre-2018 / post-2018 portfolios at a
-  per-lot level — see [Acquisition dates](#acquisition-dates).
+- It does not lay out post-2018 lots on the forms separately from pre-2018
+  ones; check the 2074 notices if you sold both.
+- It does not compute a weighted average cost (PMP); see
+  [the notes](../notes.md#acquisition-cost-per-lot-or-weighted-average).
 - It supports one broker's export format out of the box; other brokers
   would need a parser added.
 - It does not constitute tax advice. **Verify every value before

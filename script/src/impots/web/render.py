@@ -10,7 +10,8 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 
 from ..abattement import AbattementGrouping
 from ..dividends import DividendLine, Form2047Section200
-from ..sales import StockSale
+from ..sales import StockSale, abattement_rate_for_lot
+from ..output import fiche_letter
 from ..tax_rules import FORMS_INCOME_YEAR, forms_unverified, option_bareme_revocable
 
 
@@ -56,6 +57,11 @@ def _fmt_int(value) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+def _fmt_qty(value) -> str:
+    """Format a share count: whole, or with a decimal comma when fractional."""
+    return "" if value is None else f"{value:f}".replace(".", ",")
+
+
 def _fmt_money(value) -> str:
     """Format as USD/EUR amount with 2 decimals."""
     if value is None:
@@ -99,6 +105,9 @@ def _build_env() -> Environment:
         lstrip_blocks=True,
     )
     env.filters["fmt_int"] = _fmt_int
+    env.filters["fmt_qty"] = _fmt_qty
+    env.globals["lot_rate"] = abattement_rate_for_lot
+    env.globals["fiche_letter"] = fiche_letter
     env.filters["fmt_money"] = _fmt_money
     env.filters["fmt_decimal2"] = _fmt_decimal2
     env.filters["fmt_decimal2_strip"] = _fmt_decimal2_strip
@@ -126,12 +135,11 @@ def render_declaration(
 
     total_gain_usd = sum((s.gain_usd for s in sales_sorted), Decimal(0))
     total_gain_eur = sum((s.gain_eur for s in sales_sorted), Decimal(0))
-    total_abattement_eur = sum((s.abattement_eur for s in sales_sorted), Decimal(0))
     totals = {
         "gain_usd": total_gain_usd,
         "gain_eur": total_gain_eur,
-        "abattement_eur": total_abattement_eur,
-        "taxable_eur": total_gain_eur - total_abattement_eur,
+        "abattement_eur": bloc1133.total_abattement_eur,
+        "taxable_eur": bloc1133.total_gain_eur - bloc1133.total_abattement_eur,
     }
 
     inline_css = (_STATIC_DIR / "style.css").read_text()
@@ -151,7 +159,6 @@ def render_declaration(
         inline_js=inline_js,
         sales=sales_sorted,
         sales_total_gain_eur=total_gain_eur,
-        sales_total_abattement_eur=total_abattement_eur,
         dividend_lines=dividend_lines,
         form_2047=form_2047,
         form_2074_pages=form_2074_pages,

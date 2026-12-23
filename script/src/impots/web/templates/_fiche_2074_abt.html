@@ -15,26 +15,36 @@
         2–8 ans, ou < 2 ans).
       </p>
       <p class="page-summary">
-        <strong>{{ sales | length }} fiche{{ 's' if sales | length > 1 else '' }}</strong>
+        <strong>{{ bloc1133.fiches | length }} fiche{{ 's' if bloc1133.fiches | length > 1 else '' }}</strong>
         ·
         abattement total
-        <strong>{{ sales_total_abattement_eur | fmt_int }}&nbsp;EUR</strong>
+        <strong>{{ bloc1133.total_abattement_eur | fmt_int }}&nbsp;EUR</strong>
         (à reporter dans le bloc 1133 col. F)
       </p>
     </div>
   </div>
 
-  {% set _SLOT_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" %}
-  {% for sale in sales %}
-    {% set letter = _SLOT_LETTERS[loop.index0] %}
+  {% if bloc1133.fiches | length < sales | length %}
+  <div class="help-banner">
+    <div>
+      Seules les cessions ouvrant droit à un abattement ont une fiche. Les
+      moins-values, les plus-values entièrement compensées et les titres acquis
+      depuis 2018 n'en ont pas.
+    </div>
+  </div>
+  {% endif %}
+
+  {% for r in bloc1133.fiches %}
+    {% set sale = r.sale %}
+    {% set letter = fiche_letter(loop.index0) %}
     {% set ns = namespace(b8=none, b2=none, b0=none) %}
-    {% for b in sale.bracket_split %}
+    {% for b in r.brackets %}
       {% set pct = (b.rate | float * 100) | round | int %}
       {% if pct == 65 %}{% set ns.b8 = b %}{% elif pct == 50 %}{% set ns.b2 = b %}{% else %}{% set ns.b0 = b %}{% endif %}
     {% endfor %}
     {% set brackets = [ns.b8, ns.b2, ns.b0] %}
-    <div class="abt-page" data-summary="{{ sale.description }} · gain {{ sale.gain_eur | fmt_int }} € → abat. {{ sale.abattement_eur | fmt_int }} €">
-      <h3>Titre {{ letter }} <span class="page-num">— Page {{ loop.index + 1 }} / {{ sales | length + 1 }}</span></h3>
+    <div class="abt-page" data-summary="{{ sale.description }} · gain {{ r.net_gain_eur | fmt_int }} € → abat. {{ r.abattement_eur | fmt_int }} €">
+      <h3>Titre {{ letter }} <span class="page-num">— Page {{ loop.index + 1 }} / {{ bloc1133.fiches | length + 1 }}</span></h3>
       <table class="abt-table">
         <tr>
           <td class="line-num">N01</td>
@@ -51,7 +61,7 @@
             Plus-value brute avant abattement après compensation,
             le cas échéant, des moins-values <em>cf. notice</em>
           </td>
-          <td class="line-input"><span class="form-cell computed">{{ sale.gain_eur | fmt_int }}</span></td>
+          <td class="line-input"><span class="form-cell computed">{{ r.net_gain_eur | fmt_int }}</span></td>
         </tr>
         <tr>
           <td class="line-num">N03</td>
@@ -59,7 +69,7 @@
             Nombre de titres cédés ou rachetés ou nombre de titres
             détenus en cas de distribution
           </td>
-          <td class="line-input"><span class="form-cell source">{{ sale.quantity }}</span></td>
+          <td class="line-input"><span class="form-cell source">{{ sale.quantity | fmt_qty }}</span></td>
         </tr>
 
         <tr class="header-row">
@@ -79,7 +89,7 @@
             de leur durée de détention
           </td>
           {% for b in brackets %}
-          <td class="line-input"><span class="form-cell {{ 'computed' if b else 'empty' }}">{% if b %}{{ b.quantity }}{% endif %}</span></td>
+          <td class="line-input"><span class="form-cell {{ 'computed' if b else 'empty' }}">{% if b %}{{ b.quantity | fmt_qty }}{% endif %}</span></td>
           {% endfor %}
         </tr>
         <tr>
@@ -115,11 +125,11 @@
             <strong>Montant total de l'abattement</strong> pour durée de
             détention : <em>total de la ligne N07</em>
           </td>
-          <td class="line-input"><span class="form-cell formula" style="font-weight: 700;">{{ sale.abattement_eur | fmt_int }}</span></td>
+          <td class="line-input"><span class="form-cell formula" style="font-weight: 700;">{{ r.abattement_eur | fmt_int }}</span></td>
         </tr>
       </table>
       <div class="app-aside" data-tag="↳ Report">
-        Reportez N08 = <strong>{{ sale.abattement_eur | fmt_int }}</strong>
+        Reportez N08 = <strong>{{ r.abattement_eur | fmt_int }}</strong>
         dans le bloc 1133 du formulaire 2074, colonne F, regroupé en max 3 slots.
       </div>
       {% if sale.has_post_2018_lots %}
@@ -152,10 +162,10 @@
           {% for chunk in sale.lot_breakdown %}
             {% set days = (sale.execution_date - chunk.acquisition_date).days %}
             {% set years = days / 365.25 %}
-            {% set rate_pct = (years >= 8) and 65 or ((years >= 2) and 50 or 0) %}
+            {% set rate_pct = (lot_rate(chunk.acquisition_date, sale.execution_date) * 100) | int %}
             <tr>
               <td>{{ chunk.acquisition_date.strftime('%d %b %Y') }}</td>
-              <td class="num">{{ chunk.shares }}</td>
+              <td class="num">{{ chunk.shares | fmt_qty }}</td>
               <td class="num">${{ chunk.cost_per_share_usd }}</td>
               <td class="num">{{ '%.2f'|format(years) }} ans</td>
               <td class="num">{{ rate_pct }} %</td>
@@ -170,7 +180,7 @@
 
   <div class="app-aside" data-tag="📊 Total">
     <strong>Total des abattements (N08) sur toutes les pages :</strong>
-    {{ sales_total_abattement_eur | fmt_int }} EUR.
+    {{ bloc1133.total_abattement_eur | fmt_int }} EUR.
     Cette somme alimente la colonne F du bloc 1133 (regroupée en 3 slots Titres A/B/C).
   </div>
 </section>

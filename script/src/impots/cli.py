@@ -35,8 +35,8 @@ from .output import (
     write_form_2074_fields,
     write_stock_sales,
 )
-from .sales import apply_lot_breakdown, build_sales
-from .statement import parse as parse_statement
+from .sales import StockSale, apply_lot_breakdown, build_sales
+from .statement import Statement, parse as parse_statement
 from .tax_rules import (
     ABATTEMENT_ACQUISITION_CUTOFF,
     FORMS_INCOME_YEAR,
@@ -91,6 +91,38 @@ def _discover_sales_csv(input_dir: Path, explicit: Path | None) -> Path:
     )
 
 
+def _check_statement_year(statement: Statement, year: int, path: Path) -> None:
+    """Refuse a statement that doesn't cover the expected calendar year."""
+    if (statement.period_start, statement.period_end) != (date(year, 1, 1), date(year, 12, 31)):
+        raise ValueError(
+            f"{path} covers {statement.period_start} to {statement.period_end}, "
+            f"not the full year {year}."
+        )
+
+
+def _attribute_lots(
+    sales: list[StockSale], statement: Statement, prior_path: Path, year: int, fx: FxRates
+) -> list[StockSale]:
+    """Attach to each sale the lots it consumed, from the two year-end statements."""
+    prior = parse_statement(prior_path)
+    _check_statement_year(prior, year - 1, prior_path)
+    consumed = compute_consumed_lots(prior.lots, statement.lots)
+    try:
+        attributions = attribute_sales(sales=sales, consumed_lots=consumed)
+    except ValueError as e:
+        raise ValueError(
+            f"{e}\nIf you sold shares that vested in {year}, re-run with "
+            f"--no-prior-statement --all-acquired-before <date after your last vest>."
+        ) from e
+    breakdown = {a.order_number: tuple(a.chunks) for a in attributions}
+    n_chunks = sum(len(a.chunks) for a in attributions)
+    print(
+        f"  lot attribution: {len(consumed)} consumed lots → {n_chunks} chunks "
+        f"across {len(attributions)} sales"
+    )
+    return apply_lot_breakdown(sales, breakdown, fx)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build French tax declaration inputs from a foreign-broker stock statement.",
@@ -140,6 +172,15 @@ def main(argv: list[str] | None = None) -> int:
             "exactly which lots each sale consumed (FIFO), and applies the "
             "abattement rate per lot. This is the most accurate mode — overrides "
             "--all-acquired-before."
+        ),
+    )
+    parser.add_argument(
+        "--no-prior-statement",
+        action="store_true",
+        help=(
+            "Don't use the previous year's statement, even if it is found. Needed "
+            "when you sold shares that vested during the year: their lots are in "
+            "neither year-end statement. Combine with --all-acquired-before."
         ),
     )
     parser.add_argument(
@@ -195,7 +236,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # Auto-discover prior-year statement for lot reconciliation.
     prior_statement_pdf = args.prior_statement
-    if prior_statement_pdf is None:
+    if args.no_prior_statement:
+        if prior_statement_pdf is not None:
+            parser.error("--no-prior-statement conflicts with --prior-statement")
+    elif prior_statement_pdf is None:
         candidate = data_dir / str(args.year - 1) / "input" / "statement.pdf"
         if candidate.exists():
             prior_statement_pdf = candidate
@@ -238,29 +282,32 @@ def main(argv: list[str] | None = None) -> int:
             "           rule). F521 / 3VG / 3SG will be approximate.",
             file=sys.stderr,
         )
-    withdrawals = parse_withdrawals(sales_csv)
-    statement = parse_statement(statement_pdf)
-    fx = FxRates.load(refresh=args.refresh_fx)
+    try:
+        withdrawals = parse_withdrawals(sales_csv)
+        statement = parse_statement(statement_pdf)
+        _check_statement_year(statement, args.year, statement_pdf)
+        fx = FxRates.load(refresh=args.refresh_fx)
 
-    print(f"Computing ...")
-    sales = build_sales(
-        withdrawals=withdrawals,
-        statement=statement,
-        fx=fx,
-        acquired_before=args.all_acquired_before,
-    )
-
-    if prior_statement_pdf:
-        prior = parse_statement(prior_statement_pdf)
-        consumed = compute_consumed_lots(prior.lots, statement.lots)
-        attributions = attribute_sales(sales=sales, consumed_lots=consumed)
-        breakdown = {a.order_number: tuple(a.chunks) for a in attributions}
-        sales = apply_lot_breakdown(sales, breakdown, fx)
-        n_chunks = sum(len(a.chunks) for a in attributions)
-        print(
-            f"  lot attribution: {len(consumed)} consumed lots → {n_chunks} chunks "
-            f"across {len(attributions)} sales"
+        print("Computing ...")
+        sales = build_sales(
+            withdrawals=withdrawals,
+            statement=statement,
+            fx=fx,
+            acquired_before=args.all_acquired_before,
         )
+        if prior_statement_pdf:
+            sales = _attribute_lots(sales, statement, prior_statement_pdf, args.year, fx)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+    for d in statement.dividends:
+        if d.withholding_usd == 0:
+            print(
+                f"  WARNING: dividend of {d.date} ({d.fund}, ${d.gross_usd}) has no US tax\n"
+                f"           withheld in the statement. It is included; check that this is right.",
+                file=sys.stderr,
+            )
     dividend_lines = build_dividend_lines(dividends=statement.dividends, fx=fx)
     form_2047 = build_form_2047(dividend_lines)
     grouping = group_sales(sales, prior_losses_eur=args.prior_losses_eur)
@@ -268,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Writing outputs to {output_dir} ...")
     write_stock_sales(output_dir / "stock_sales.csv", sales)
     write_form_2074_fields(output_dir / "form_2074_fields.csv", sales)
-    write_form_2074_abt_fiche(output_dir / "form_2074_abt_fiche.csv", sales)
+    write_form_2074_abt_fiche(output_dir / "form_2074_abt_fiche.csv", grouping)
     write_form_2074_bloc1133(output_dir / "form_2074_bloc1133.csv", grouping)
     write_dividends_raw(output_dir / "dividends_raw.csv", dividend_lines)
     write_form_2047(output_dir / "form_2047.csv", form_2047)
