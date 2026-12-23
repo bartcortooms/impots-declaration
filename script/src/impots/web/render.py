@@ -130,7 +130,7 @@ def render_declaration(
     env = _build_env()
     template = env.get_template("declaration.html")
 
-    sales_sorted = sorted(sales, key=lambda s: s.execution_date)
+    sales_sorted = sorted(sales, key=lambda s: s.cession_date)
     form_2074_pages = _paginate_form_2074(sales_sorted)
 
     total_gain_usd = sum((s.gain_usd for s in sales_sorted), Decimal(0))

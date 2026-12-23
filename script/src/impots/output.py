@@ -29,7 +29,7 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
         writer.writerow([
-            "Sell date", "Order number", "Plan", "Quantity",
+            "Settlement date", "Order number", "Plan", "Quantity",
             "Sell price USD", "Cost basis USD", "Cost/share USD",
             "Gain USD",
             "FX rate (USD→EUR)",
@@ -39,7 +39,7 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
         ])
         for s in sales:
             writer.writerow([
-                _fmt_date(s.execution_date),
+                _fmt_date(s.cession_date),
                 s.order_number,
                 s.plan,
                 s.quantity,
@@ -83,7 +83,7 @@ def write_form_2074_fields(path: Path, sales: list[StockSale]) -> None:
         for s in sales:
             writer.writerow([
                 s.description,
-                s.execution_date.strftime("%d/%m/%Y"),
+                s.cession_date.strftime("%d/%m/%Y"),
                 _fmt(s.sell_price_eur_per_share, 2),
                 s.quantity,
                 _fmt(s.total_sell_eur, 0),
@@ -163,7 +163,7 @@ def write_form_2074_bloc1133(path: Path, grouping: AbattementGrouping) -> None:
         ])
         for slot in grouping.slots:
             constituents = "; ".join(
-                f"{s.execution_date.isoformat()} {s.plan} qty={s.quantity}"
+                f"{s.cession_date.isoformat()} {s.plan} qty={s.quantity}"
                 for s in slot.constituent_sales
             )
             writer.writerow([
@@ -324,11 +324,11 @@ def write_audit(
         for s in sales:
             if not s.lot_breakdown:
                 continue
-            lines.append(f"  {s.order_number}  {s.execution_date}  {s.fund}  qty={s.quantity}")
+            lines.append(f"  {s.order_number}  {s.cession_date}  {s.fund}  qty={s.quantity}")
             for chunk in s.lot_breakdown:
-                days_held = (s.execution_date - chunk.acquisition_date).days
+                days_held = (s.cession_date - chunk.acquisition_date).days
                 years = days_held / 365.25
-                rate = abattement_rate_for_lot(chunk.acquisition_date, s.execution_date)
+                rate = abattement_rate_for_lot(chunk.acquisition_date, s.cession_date)
                 fx_note = f" fx={chunk.fx_rate}" if chunk.fx_rate is not None else ""
                 lines.append(
                     f"    lot {chunk.acquisition_date} qty={chunk.shares:>4} "
@@ -364,7 +364,7 @@ def write_audit(
         lines.append("    therefore approximate. Re-run with --prior-statement.")
     else:
         lines.append("  * FX: acquisition cost converted per lot at the vesting-date rate;")
-        lines.append("    sale proceeds at the execution-date rate (CE 13/09/2021 n° 443914).")
+        lines.append("    sale proceeds at the settlement-date rate (CE 13/09/2021 n° 443914).")
     lines.append("  * Field 520 (prix d'acquisition unitaire) uses weighted average cost")
     lines.append("    across all source lots. The notice 2074 § 510 suggests identifiable")
     lines.append("    titres (lot-tagged shares) could be entered per-lot, which would")

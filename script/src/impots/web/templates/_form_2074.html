@@ -24,7 +24,7 @@
   </div>
 
   {% for sale in sales %}
-  <div class="titre-page" data-summary="{{ sale.execution_date.strftime('%d/%m/%Y') }} · {{ sale.plan }} · {{ sale.quantity | fmt_qty }} sh · gain {{ sale.gain_eur | fmt_int }} €">
+  <div class="titre-page" data-summary="{{ sale.cession_date.strftime('%d/%m/%Y') }} · {{ sale.plan }} · {{ sale.quantity | fmt_qty }} sh · gain {{ sale.gain_eur | fmt_int }} €">
     <h3>Titre n° {{ loop.index }}</h3>
     <table class="cadre-5-table">
       <tr>
@@ -35,7 +35,7 @@
       <tr>
         <td class="line-num">512</td>
         <td class="line-label">Date de la cession ou du rachat <em>jj/mm/aaaa</em></td>
-        <td class="line-input"><span class="form-cell text source">{{ sale.execution_date.strftime('%d/%m/%Y') }}</span></td>
+        <td class="line-input"><span class="form-cell text source">{{ sale.cession_date.strftime('%d/%m/%Y') }}</span></td>
       </tr>
       <tr class="header-row">
         <td class="line-num"><strong>513</strong></td>

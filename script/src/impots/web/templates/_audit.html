@@ -97,7 +97,7 @@
       <tbody>
         {% for sale in sales %}
         <tr>
-          <td>{{ sale.execution_date }}</td>
+          <td>{{ sale.cession_date }}</td>
           <td>{{ sale.plan }}</td>
           <td><code style="font-size: 0.85em;">{{ sale.order_number }}</code></td>
           <td class="num">{{ sale.quantity | fmt_qty }}</td>
