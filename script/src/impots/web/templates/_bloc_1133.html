@@ -114,7 +114,7 @@
   {% if bloc1133.loss_imputation.imputed_eur > 0 %}
   <div class="app-aside" data-tag="↘ Moins-values antérieures imputées">
     <p>
-      <strong>Plus-value brute</strong> (avant imputation, col. E aurait été)&nbsp;:
+      <strong>Plus-value brute</strong> (total de la colonne A)&nbsp;:
       <strong>{{ bloc1133.gross_gain_eur | fmt_int }}&nbsp;EUR</strong>
     </p>
     <p>
@@ -195,7 +195,7 @@
           {% for r in slot.results %}
           {% set sale = r.sale %}
           <tr>
-            <td>{{ sale.execution_date }}</td>
+            <td>{{ sale.cession_date }}</td>
             <td><code>{{ sale.order_number }}</code></td>
             <td>{{ sale.plan }}</td>
             <td class="num">{{ sale.quantity | fmt_qty }}</td>

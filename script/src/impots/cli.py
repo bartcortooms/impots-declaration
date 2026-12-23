@@ -35,7 +35,7 @@ from .output import (
     write_form_2074_fields,
     write_stock_sales,
 )
-from .sales import StockSale, apply_lot_breakdown, build_sales
+from .sales import StockSale, apply_lot_breakdown, build_sales, settles_next_year
 from .statement import Statement, parse as parse_statement
 from .tax_rules import (
     ABATTEMENT_ACQUISITION_CUTOFF,
@@ -287,6 +287,14 @@ def main(argv: list[str] | None = None) -> int:
         statement = parse_statement(statement_pdf)
         _check_statement_year(statement, args.year, statement_pdf)
         fx = FxRates.load(refresh=args.refresh_fx)
+
+        for row in [r for r in withdrawals if settles_next_year(r, statement)]:
+            print(
+                f"  WARNING: sale {row.order_number} of {row.execution_date} is left out: it\n"
+                f"           settles in {args.year + 1}, so it belongs to that year's declaration.",
+                file=sys.stderr,
+            )
+            withdrawals.remove(row)
 
         print("Computing ...")
         sales = build_sales(

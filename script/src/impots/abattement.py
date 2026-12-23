@@ -138,7 +138,7 @@ def group_sales(
     prior_losses_eur: Decimal = _ZERO,
 ) -> AbattementGrouping:
     """Set off losses, compute the abattement and fill the 3 bloc-1133 slots."""
-    by_date = sorted(sales, key=lambda s: s.execution_date)
+    by_date = sorted(sales, key=lambda s: s.cession_date)
     results = [
         SaleResult(s, s.gain_eur, _ZERO, _ZERO, tuple(s.gain_slices))
         for s in by_date

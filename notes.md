@@ -50,7 +50,7 @@ These are easy to miss and have real consequences:
    d'imposition*, not for losses.)
 5. **FX: two dates, not one.** The acquisition price (vest-date value) is
    converted at the **vesting-date** rate, the sale price at the
-   **sale-date** rate; the currency gain in between is part of the taxable
+   **sale-date** (settlement) rate; the currency gain in between is part of the taxable
    plus-value. Computing the gain in USD and converting it once is wrong.
    Sources: CE 13/09/2021 n° 443914 (Morgan Stanley shares bought and sold
    in USD); BOI-RPPM-PVBMI-20-10-20-20 § 170 (acquisition) and
@@ -189,7 +189,9 @@ Each stock sale produces values for fields 511, 512, 514, 515, 516, 520, 521,
 Field semantics, from `notices/notice2074.pdf` § 510 (pages 9–11):
 - **511** "Nommez les titres" + intermédiaires financiers
 - **512** "Date de la cession ou du rachat" — for cotés, date de
-  règlement-livraison
+  règlement-livraison. The same date sets the tax year, the exchange rate and
+  the end of the holding period (BOI-RPPM-PVBMI-20-20-20-20 § 20), so a sale
+  traded on 31 December belongs to the next year.
 - **514** "Valeur unitaire de cession" — for cotés, "le cours auquel la
   transaction boursière a été conclue"
 - **515** "Nombre de titres cédés"
@@ -197,11 +199,9 @@ Field semantics, from `notices/notice2074.pdf` § 510 (pages 9–11):
 - **517** "Frais de cession" (typically 0 for stock sales) — deducted from 516
   to give 518
 - **518** = 516 − 517 ("Prix de cession net")
-- **520** "Prix ou valeur d'acquisition unitaire" — for *fungible* titres,
-  the **PMP (prix moyen pondéré) is obligatoire**; for *identifiable* titres
-  (lot-tagged stocks with known vest date/FMV per lot), use the actual per-lot
-  cost. RSU-style awards typically come with per-lot vest date / FMV data,
-  so per-lot cost is the right approach.
+- **520** "Prix ou valeur d'acquisition unitaire" — the tool uses the cost of
+  the lots sold. This is debatable: see
+  [Acquisition cost](#acquisition-cost-per-lot-or-weighted-average).
 - **521** "Prix d'acquisition global" — somme des prix unitaires
   d'acquisition
 - **522** "Frais d'acquisition" (typically 0 for stock vests)
@@ -297,6 +297,37 @@ and Titres C may be empty.
 
 (The fiche 2074-ABT can hold one slot per sale — no grouping needed there.
 The Titres A/B/C layout is the bloc-1133 view.)
+
+## Acquisition cost: per lot or weighted average
+
+**Open question (researched 2026-12-23).** The tool uses the actual cost of
+each lot. The courts mostly use the weighted average cost (PMP) instead, and
+the two can differ by several percent of the gain.
+
+For the per-lot cost:
+- Notice 2074 § 520 and BOI-RPPM-PVBMI-20-10-20-40 § 10: identifiable titres,
+  whose individual acquisition date and price the seller knows when selling,
+  use their actual price. PMP is mandatory for fungible titres (§ 20).
+- BOI-RSA-ES-20-10-20-20 § 100 (stock options) gives as examples titres held in
+  registered form or in separate accounts or sub-accounts. A broker statement
+  that tracks numbered lots is close to this, but no source found says so.
+- CAA Nantes, 23/03/2017, n° 15NT01830: actual price for numbered shares.
+
+For PMP:
+- CGI art. 150-0 D, 3 speaks of "titres de même nature", without excluding
+  identifiable ones.
+- CAA Lyon, 10/07/2023, n° 21LY03016: PMP applies even to numbered shares.
+- The [notaires' 2026 congress report](https://www.rapport-congresdesnotaires.fr/2026-rapport-du-122e-congres/methode-de-calcul-de-la-plus-value-mobiliere)
+  calls this the majority case law, sees implicit support in CE 20/10/2021
+  (n° 449292), and doubts that the BOFiP position is lawful.
+
+PMP covers all shares of the same class ever acquired in the account; it is not
+changed by sales, only by new acquisitions (BOFiP § 50). Computing it needs the
+full vesting history, not only the lots still held.
+
+No Conseil d'État ruling on broker-tracked lots of identical shares was found.
+Ask a tax adviser, or the tax office through a rescrit, and use the same method
+every year.
 
 ## Yearly review
 

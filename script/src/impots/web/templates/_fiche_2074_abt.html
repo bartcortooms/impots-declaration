@@ -160,9 +160,9 @@
           </thead>
           <tbody>
           {% for chunk in sale.lot_breakdown %}
-            {% set days = (sale.execution_date - chunk.acquisition_date).days %}
+            {% set days = (sale.cession_date - chunk.acquisition_date).days %}
             {% set years = days / 365.25 %}
-            {% set rate_pct = (lot_rate(chunk.acquisition_date, sale.execution_date) * 100) | int %}
+            {% set rate_pct = (lot_rate(chunk.acquisition_date, sale.cession_date) * 100) | int %}
             <tr>
               <td>{{ chunk.acquisition_date.strftime('%d %b %Y') }}</td>
               <td class="num">{{ chunk.shares | fmt_qty }}</td>

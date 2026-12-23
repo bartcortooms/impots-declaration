@@ -116,9 +116,9 @@ class StockSale:
     """One share sale, with all values needed for form 2074 + 2074-ABT.
 
     Currency convention: `*_usd` are source-currency amounts. Sale-side
-    `*_eur` values use the FX rate on the execution date; the acquisition
+    `*_eur` values use the FX rate on the settlement date; the acquisition
     cost uses each lot's acquisition-date rate when `lot_breakdown` is set
-    (the legal rule), and falls back to the execution-date rate otherwise.
+    (the legal rule), and falls back to the settlement-date rate otherwise.
     """
 
     # source
@@ -133,6 +133,9 @@ class StockSale:
     cost_basis_usd: Decimal
     fx_rate: Decimal
 
+    # Settlement date (règlement-livraison); None only when unknown.
+    settlement_date: date | None = None
+
     # Sale-level abattement rate (used when there's no lot-level breakdown).
     abattement_rate: Decimal = ABATTEMENT_RATE_8YR
 
@@ -140,6 +143,13 @@ class StockSale:
     # When present, abattement_eur is computed per-bracket from the chunks
     # rather than as a flat rate × gain.
     lot_breakdown: tuple[LotChunk, ...] | None = None
+
+    @property
+    def cession_date(self) -> date:
+        """Tax date of the sale: for listed shares, the settlement date (notice
+        2074 line 512; BOI-RPPM-PVBMI-20-20-20-20 § 20). It sets the tax year,
+        the exchange rate and the end of the holding period."""
+        return self.settlement_date or self.execution_date
 
     # derived USD totals
     @property
@@ -244,7 +254,7 @@ class StockSale:
             ]
         groups: dict[Decimal, list[LotChunk]] = {}
         for chunk in self.lot_breakdown:
-            rate = abattement_rate_for_lot(chunk.acquisition_date, self.execution_date)
+            rate = abattement_rate_for_lot(chunk.acquisition_date, self.cession_date)
             groups.setdefault(rate, []).append(chunk)
         if len(groups) == 1:
             # N05 = N02: use the form-style rounded gain, not a full-precision one.
@@ -353,6 +363,20 @@ def apply_lot_breakdown(
     ]
 
 
+def settles_next_year(row: WithdrawalRow, statement: Statement) -> bool:
+    """True for a share sale traded at year-end but settled in the next year.
+
+    It belongs to the next declaration. Such a sale may have no withdrawal block
+    in this year's statement yet, hence the check on the last week.
+    """
+    if not row.is_share_sale:
+        return False
+    for block in statement.withdrawals:
+        if block.reference_number == row.order_number:
+            return block.settlement_date > statement.period_end
+    return 0 <= (statement.period_end - row.execution_date).days < 7
+
+
 def build_sales(
     *,
     withdrawals: list[WithdrawalRow],
@@ -382,7 +406,7 @@ def build_sales(
         statement_sale = _find_matching_statement_sale(unmatched, block, row)
         unmatched = [s for s in unmatched if s is not statement_sale]
         if acquired_before is not None:
-            rate = abattement_rate_for_cutoff(acquired_before, row.execution_date)
+            rate = abattement_rate_for_cutoff(acquired_before, block.settlement_date)
         else:
             rate = ABATTEMENT_RATE_8YR
         sales.append(
@@ -394,7 +418,8 @@ def build_sales(
                 quantity=as_quantity(row.quantity),
                 sell_price_usd_per_share=row.price_usd,
                 cost_basis_usd=statement_sale.cost_basis_usd,
-                fx_rate=fx.rate(row.execution_date),
+                fx_rate=fx.rate(block.settlement_date),
+                settlement_date=block.settlement_date,
                 abattement_rate=rate,
             )
         )
@@ -402,9 +427,10 @@ def build_sales(
         listing = "; ".join(f"{s.date} {s.fund} qty={s.quantity}" for s in unmatched)
         raise ValueError(
             f"The statement has {len(unmatched)} sale(s) missing from the sales CSV: {listing}. "
-            f"Export the CSV again for the full year, or add the missing line(s)."
+            f"Export the CSV again for the full year. A sale traded in late December and "
+            f"settled in January belongs to this year: copy its line from last year's CSV."
         )
-    sales.sort(key=lambda s: s.execution_date)
+    sales.sort(key=lambda s: s.cession_date)
     return sales
 
 

@@ -1,5 +1,6 @@
 """Input files that are incomplete, odd or for the wrong year."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 
@@ -7,7 +8,7 @@ import pytest
 
 from impots import cli, statement as st, withdrawals as wd
 from impots.lot_attribution import attribute_sales, compute_consumed_lots
-from impots.sales import apply_lot_breakdown, build_sales
+from impots.sales import LotChunk, apply_lot_breakdown, build_sales, settles_next_year
 
 FUND = "X - NASDAQ"
 
@@ -156,3 +157,36 @@ def test_cli_no_prior_statement(run):
     code, _ = run({2025: _statement(year=2025), 2026: _statement()},
                   "--no-prior-statement", "--all-acquired-before", "2026-02-01")
     assert code == 0
+
+
+def test_settlement_date_drives_date_rate_and_bracket():
+    class Fx:
+        def rate(self, day):
+            return {date(2026, 2, 3): D("0.9")}[day]
+
+    [sale] = build_sales(
+        withdrawals=[_csv_row()], statement=_statement(), fx=Fx(),
+        acquired_before=date(2018, 1, 1),
+    )
+    assert (sale.execution_date, sale.cession_date) == (date(2026, 2, 2), date(2026, 2, 3))
+    assert sale.fx_rate == D("0.9")
+    # Eight years are reached on the settlement date, not yet on the trade date.
+    lot = LotChunk(date(2016, 2, 3), 1, D(1), D(1))
+    sale = replace(sale, execution_date=date(2024, 2, 2), settlement_date=date(2024, 2, 3),
+                   lot_breakdown=(lot,))
+    assert sale.bracket_split[0].rate == D("0.65")
+
+
+@pytest.mark.parametrize(
+    "traded,settled,expected",
+    [
+        (date(2026, 12, 31), date(2027, 1, 4), True),
+        (date(2026, 12, 31), None, True),  # no block in the statement yet
+        (date(2026, 12, 29), date(2026, 12, 30), False),
+        (date(2026, 6, 1), None, False),   # unknown order: build_sales reports it
+    ],
+)
+def test_year_end_sale(traded, settled, expected):
+    blocks = [st.WithdrawalBlock(traded, "A", FUND, settled, D(1), None)] if settled else []
+    statement = replace(_statement(), withdrawals=blocks)
+    assert settles_next_year(replace(_csv_row(), execution_date=traded), statement) is expected
