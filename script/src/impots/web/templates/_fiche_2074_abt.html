@@ -27,11 +27,12 @@
   {% set _SLOT_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" %}
   {% for sale in sales %}
     {% set letter = _SLOT_LETTERS[loop.index0] %}
-    {% set rate_pct = (sale.abattement_rate | float * 100) | round | int %}
-    {% set is_8yr = rate_pct == 65 %}
-    {% set is_2to8 = rate_pct == 50 %}
-    {% set is_lt2 = rate_pct == 0 %}
-    {% set n07 = (sale.gain_eur | float * (sale.abattement_rate | float)) %}
+    {% set ns = namespace(b8=none, b2=none, b0=none) %}
+    {% for b in sale.bracket_split %}
+      {% set pct = (b.rate | float * 100) | round | int %}
+      {% if pct == 65 %}{% set ns.b8 = b %}{% elif pct == 50 %}{% set ns.b2 = b %}{% else %}{% set ns.b0 = b %}{% endif %}
+    {% endfor %}
+    {% set brackets = [ns.b8, ns.b2, ns.b0] %}
     <div class="abt-page" data-summary="{{ sale.description }} · gain {{ sale.gain_eur | fmt_int }} € → abat. {{ sale.abattement_eur | fmt_int }} €">
       <h3>Titre {{ letter }} <span class="page-num">— Page {{ loop.index + 1 }} / {{ sales | length + 1 }}</span></h3>
       <table class="abt-table">
@@ -77,9 +78,9 @@
             Répartition du nombre de titres de la ligne N03 en fonction
             de leur durée de détention
           </td>
-          <td class="line-input"><span class="form-cell {% if is_8yr %}computed{% else %}empty{% endif %}">{% if is_8yr %}{{ sale.quantity }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_2to8 %}computed{% else %}empty{% endif %}">{% if is_2to8 %}{{ sale.quantity }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_lt2 %}computed{% else %}empty{% endif %}">{% if is_lt2 %}{{ sale.quantity }}{% endif %}</span></td>
+          {% for b in brackets %}
+          <td class="line-input"><span class="form-cell {{ 'computed' if b else 'empty' }}">{% if b %}{{ b.quantity }}{% endif %}</span></td>
+          {% endfor %}
         </tr>
         <tr>
           <td class="line-num">N05</td>
@@ -87,9 +88,9 @@
             Répartition de la plus-value ligne N02 par taux d'abattement
             applicable <em>cf. notice</em>
           </td>
-          <td class="line-input"><span class="form-cell {% if is_8yr %}computed{% else %}empty{% endif %}">{% if is_8yr %}{{ sale.gain_eur | fmt_int }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_2to8 %}computed{% else %}empty{% endif %}">{% if is_2to8 %}{{ sale.gain_eur | fmt_int }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_lt2 %}computed{% else %}empty{% endif %}">{% if is_lt2 %}{{ sale.gain_eur | fmt_int }}{% endif %}</span></td>
+          {% for b in brackets %}
+          <td class="line-input"><span class="form-cell {{ 'computed' if b else 'empty' }}">{% if b %}{{ b.gain_eur | fmt_int }}{% endif %}</span></td>
+          {% endfor %}
         </tr>
         <tr>
           <td class="line-num">N06</td>
@@ -104,9 +105,9 @@
             Montant de l'abattement pour chaque durée de détention :
             <em>ligne N05 × ligne N06</em>
           </td>
-          <td class="line-input"><span class="form-cell {% if is_8yr %}formula{% else %}empty{% endif %}">{% if is_8yr %}{{ n07 | fmt_decimal2_strip }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_2to8 %}formula{% else %}empty{% endif %}">{% if is_2to8 %}{{ n07 | fmt_decimal2_strip }}{% endif %}</span></td>
-          <td class="line-input"><span class="form-cell {% if is_lt2 %}formula{% else %}empty{% endif %}">{% if is_lt2 %}{{ n07 | fmt_decimal2_strip }}{% endif %}</span></td>
+          {% for b in brackets %}
+          <td class="line-input"><span class="form-cell {{ 'formula' if b else 'empty' }}">{% if b %}{{ (b.gain_eur * b.rate) | fmt_decimal2_strip }}{% endif %}</span></td>
+          {% endfor %}
         </tr>
         <tr>
           <td class="line-num">N08</td>
@@ -121,6 +122,16 @@
         Reportez N08 = <strong>{{ sale.abattement_eur | fmt_int }}</strong>
         dans le bloc 1133 du formulaire 2074, colonne F, regroupé en max 3 slots.
       </div>
+      {% if sale.has_post_2018_lots %}
+      <div class="help-banner warn">
+        <div>
+          Certains titres cédés ont été acquis <strong>à partir du 1<sup>er</sup> janvier
+          2018</strong>&nbsp;: aucun abattement, quelle que soit la durée de détention.
+          Ils figurent ici dans la colonne 0&nbsp;%, mais la fiche 2074-ABT ne vise que
+          les titres antérieurs à 2018 — voir la notice avant de saisir.
+        </div>
+      </div>
+      {% endif %}
       {% if sale.lot_breakdown %}
       <div class="app-aside" data-tag="🔍 Lots consommés (FIFO)">
         <p style="margin: 0 0 0.5rem;">

@@ -16,6 +16,7 @@ src/impots/
 ├── sales.py              ← per-sale gain / EUR conversion
 ├── abattement.py         ← 65% abattement grouping (form 2074-ABT)
 ├── dividends.py          ← form 2047 § 200 dividends
+├── tax_rules.py          ← year-dependent rules (review every year)
 ├── output.py             ← CSVs + audit.txt
 └── web/                  ← Jinja templates + JS + CSS for declaration.html
 ```
@@ -33,7 +34,7 @@ Regression tests skip automatically when
 ## Run the tool
 
 ```
-uv run build-declaration 2025
+uv run build-declaration 2026
 ```
 
 See `cli.py --help` for `--data-dir` and other flags.

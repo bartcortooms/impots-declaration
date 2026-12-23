@@ -24,6 +24,11 @@ These are easy to miss and have real consequences:
    The impots.gouv.fr online flow has a comparator before validation —
    use it. The tool's pre-filled 3VG / 3SG values are only meaningful if
    you end up ticking 2OP.
+
+   **Revocable from revenus 2026** (filed in 2027): loi de finances pour
+   2026, art. 126, I-3° removed "irrévocable" from CGI art. 200 A, 2, so the
+   option can be renounced afterwards if it proves unfavourable. It stays
+   global and is made each year. For revenus 2025 it remains irrevocable.
 2. **Declare foreign accounts via 3916 / 3916 bis.** If your broker is
    foreign (Morgan Stanley etc.), the brokerage account is a "compte
    ouvert à l'étranger". Tick case **8UU** on form 2042 (section DIVERS).
@@ -228,14 +233,16 @@ All page references below are to `notice2074ABT.pdf`.
    no abattement. (Page 1, "Régime des abattements pour durée de détention",
    opening paragraph.)
 2. **Barème progressif required.** Abattement only applies if case 2OP is
-   ticked on form 2042 (opt into the income-tax brackets instead of PFU/flat
-   tax 30%). The output of this script assumes 2OP is ticked. (Page 1, same
+   ticked on form 2042 (opt into the income-tax brackets instead of the
+   PFU/flat tax, 31,4% = 12,8% + 18,6% prélèvements sociaux). The output of this script assumes 2OP is ticked. (Page 1, same
    opening paragraph: "à condition que l'option globale pour le barème
    progressif soit exercée lors du dépôt de la déclaration n° 2042".)
 3. **Rates by holding period:**
    - < 2 years: 0%
    - 2 to < 8 years: 50%
    - ≥ 8 years: 65%
+   - Since only pre-2018 titres are eligible, every eligible lot sold from
+     2026 onwards has reached 8 years: 65% or nothing.
    - "Renforcé" rates (50/65/85%) only apply for PME-specific conditions —
      not relevant here.
 
@@ -290,3 +297,43 @@ and Titres C may be empty.
 
 (The fiche 2074-ABT can hold one slot per sale — no grouping needed there.
 The Titres A/B/C layout is the bloc-1133 view.)
+
+## Yearly review
+
+Status for **revenus 2026, filed in spring 2027** (checked 2026-12-23):
+
+| Topic | Status |
+|---|---|
+| Option 2OP | **Changed**: no longer irrevocable (LF 2026, art. 126) |
+| PFU 12,8% / prélèvements sociaux 18,6% | Unchanged; the LFSS 2027 is reported not to touch them |
+| Dividend abattement 40%, durée-de-détention abattement | No change found in coverage of the LF 2027 |
+| Barème | Thresholds +2,2% (below); rates unchanged |
+| Forms and notices | Revenus 2026 versions not published yet; `forms/` and `notices/` are revenus 2025 |
+
+Barème for revenus 2026, per part (for the 2OP comparison only; the tool
+doesn't compute the tax):
+
+| Part of income | Rate |
+|---|---|
+| up to 11 855 € | 0% |
+| 11 856 – 30 230 € | 11% |
+| 30 231 – 86 438 € | 30% |
+| 86 439 – 185 919 € | 41% |
+| above 185 919 € | 45% |
+
+The LF 2027 and LFSS 2027 were adopted on 2026-12-18 but not yet promulgated,
+and the LF 2027 is before the Conseil constitutionnel. The points above come
+from secondary sources, not the published text:
+[barème (MoneyVox)](https://www.moneyvox.fr/impot/actualites/111729/impots-retraite-ptz-donations-tout-ce-que-change-finalement-le-budget-2027-suite-au-493),
+[adoption status (Sénat)](https://www.senat.fr/travaux-parlementaires/textes-legislatifs/la-loi-en-clair/projet-de-loi-de-finances-pour-2027.html),
+[prélèvements sociaux (Solstice)](https://solstice-patrimoine.fr/blog/budget-securite-sociale-2027-adopte-mesures),
+[2OP (Vademecum du Patrimoine)](https://www.vademecum-patrimoine.com/2026/04/23/loi-de-finances-pour-2026-loption-pour-le-bareme-progressif-nest-plus-irrevocable/).
+
+When the new forms come out (usually April):
+
+1. Replace the PDFs in `forms/` and `notices/`.
+2. Check box numbers, field length limits and page references, and the
+   États-Unis rate (17,6%) in notice 2047.
+3. Confirm the points above against the promulgated laws.
+4. Update `FORMS_INCOME_YEAR` in `script/src/impots/tax_rules.py`; this
+   removes the "re-check" warning.

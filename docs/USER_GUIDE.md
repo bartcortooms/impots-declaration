@@ -45,8 +45,8 @@ personal-data/<year>/input/
 └── *.csv                    ← per-sale CSV (any filename — auto-discovered)
 ```
 
-Replace `<year>` with the tax year you're declaring (e.g., `2025` for the
-declaration you file in spring 2026).
+Replace `<year>` with the tax year you're declaring (e.g., `2026` for the
+declaration you file in spring 2027).
 
 > You can use any directory — pass `--data-dir /some/other/path` to the
 > tool. `personal-data/` is just the default and is gitignored.
@@ -73,10 +73,10 @@ This computes the *abattement de durée de détention* per sale from
 below for the three modes (default, cutoff flag, per-lot CSV) and how
 to pick the right cutoff.
 
-Concrete example for tax year 2025:
+Concrete example for tax year 2026:
 
 ```bash
-uv run build-declaration 2025 --all-acquired-before 2017-01-01
+uv run build-declaration 2026 --all-acquired-before 2017-01-01
 ```
 
 This produces:
@@ -114,7 +114,9 @@ long each lot was held before sale. The rates are:
 | ≥ 8 years | 65% |
 
 Only lots acquired **before 2018-01-01** are eligible. Post-2018 lots
-get no abattement at all.
+get no abattement at all. Consequently, from tax year 2026 onwards every
+eligible lot has been held for 8 years or more: a lot gets either 65%
+(pre-2018) or 0%, and the 50% bracket no longer occurs.
 
 The tool offers three modes:
 
@@ -130,6 +132,8 @@ your portfolio. The tool then computes per-sale rate as
 `sale_date − cutoff_date` and assigns 0% / 50% / 65% accordingly.
 Safe (you'll never over-claim) but may under-claim vs. true FIFO if
 your sales actually drew from older lots than the cutoff suggests.
+A cutoff later than 2018-01-01 always gives 0%, since the shares sold may
+then be post-2018 lots.
 
 **(c) Per-lot CSV (not yet implemented)** — for portfolios mixing
 pre-/post-2018 lots, or sales straddling a rate bracket. Will need a
@@ -185,8 +189,12 @@ uv run build-declaration <next-year>
 ```
 
 The tool fetches and caches **ECB / Banque de France** USD→EUR daily
-rates automatically. No code changes are needed across years (assuming
-your broker's export formats don't change).
+rates automatically, and re-fetches them when you need a date newer than
+the cache.
+
+The forms and tax rules do need a yearly review: the tool warns when the
+year you declare is newer than the forms it was checked against. See
+[Yearly review](../notes.md#yearly-review) in the notes.
 
 ---
 

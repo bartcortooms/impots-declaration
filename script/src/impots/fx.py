@@ -7,7 +7,8 @@ says: "calculée d'après le cours du change à Paris au jour de l'encaissement"
 ECB publishes a single rate per business day around 16:00 CET. For weekends
 and holidays, we use the most recent prior business day's rate.
 
-Rates are cached in fx_cache.csv to avoid re-fetching.
+Rates are cached in fx_cache.csv. The cache is re-fetched when a date later than
+its last entry is requested; otherwise that date would silently get a stale rate.
 """
 
 from __future__ import annotations
@@ -22,6 +23,10 @@ import requests
 
 _ECB_HIST_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml"
 _NS = {"ex": "http://www.ecb.int/vocabulary/2002-08-01/eurofxref"}
+
+
+# Longest normal gap between publications is 4-5 days (Easter, Christmas).
+_MAX_WALK_BACK_DAYS = 7
 
 
 def _cache_path() -> Path:
@@ -67,8 +72,9 @@ def _save_cache(rates: dict[date, Decimal]) -> None:
 class FxRates:
     """Lookup USD→EUR daily rates with cache and weekend/holiday fallback."""
 
-    def __init__(self, rates: dict[date, Decimal]):
+    def __init__(self, rates: dict[date, Decimal], *, can_refresh: bool = False):
         self._rates = rates
+        self._can_refresh = can_refresh
 
     @classmethod
     def load(cls, *, refresh: bool = False) -> FxRates:
@@ -76,14 +82,20 @@ class FxRates:
         if not cached:
             cached = _fetch_ecb_history()
             _save_cache(cached)
-        return cls(cached)
+            return cls(cached)
+        return cls(cached, can_refresh=True)
 
     def rate(self, day: date) -> Decimal:
         """Return USD→EUR rate for `day`. If `day` is a weekend or holiday,
         falls back to the most recent prior business day with a published rate."""
-        cursor = day
-        while cursor >= date(1999, 1, 4):  # ECB euro start
-            if cursor in self._rates:
-                return self._rates[cursor]
-            cursor -= timedelta(days=1)
-        raise ValueError(f"No FX rate available on or before {day}")
+        if self._can_refresh and day > max(self._rates):
+            self._can_refresh = False  # at most one re-fetch per run
+            self._rates = _fetch_ecb_history()
+            _save_cache(self._rates)
+        for days_back in range(_MAX_WALK_BACK_DAYS + 1):
+            rate = self._rates.get(day - timedelta(days=days_back))
+            if rate is not None:
+                return rate
+        raise ValueError(
+            f"No FX rate published within {_MAX_WALK_BACK_DAYS} days before {day}"
+        )

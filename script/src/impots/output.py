@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .abattement import AbattementGrouping
 from .dividends import DividendLine, Form2047Section200
-from .sales import StockSale
+from .sales import StockSale, abattement_rate_for_lot
+from .tax_rules import FORMS_INCOME_YEAR, forms_unverified
 
 
 def _fmt(d: Decimal | int | None, places: int | None = None) -> str:
@@ -52,7 +53,7 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
                 _fmt(s.cost_per_share_eur, 2),
                 _fmt(s.total_cost_eur, 0),
                 _fmt(s.gain_eur, 0),
-                _fmt(s.abattement_rate, 2),
+                " + ".join(_fmt(b.rate, 2) for b in s.bracket_split),
                 _fmt(s.abattement_eur, 0),
             ])
 
@@ -108,8 +109,11 @@ def write_form_2074_abt_fiche(path: Path, sales: list[StockSale]) -> None:
       N02 = plus-value (= Field 524 from cadre 5)
       N03 = number of titres sold
       N05 = plus-value in the bracket matching the sale's holding period
-      N07 = sale.abattement_rate × N05 (computed, shown with decimal)
+      N07 = N06 × N05 (computed, shown with decimal)
       N08 = round-half-up(N07) — final abattement entered on form 2074 bloc 1133
+
+    A sale whose lots fall in several brackets gets one row per bracket; N08
+    is the total for the sale and is only written on its first row.
     """
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
@@ -122,17 +126,17 @@ def write_form_2074_abt_fiche(path: Path, sales: list[StockSale]) -> None:
         slot_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         for i, sale in enumerate(sales):
             slot = f"Titre {slot_letters[i]}"
-            n07_brut = sale.abattement_rate * sale.gain_eur
-            writer.writerow([
-                slot,
-                sale.description,
-                _fmt(sale.gain_eur, 0),
-                sale.quantity,
-                _fmt(sale.gain_eur, 0),
-                _fmt(sale.abattement_rate, 2),
-                _fmt(n07_brut, 2),
-                _fmt(sale.abattement_eur, 0),
-            ])
+            for j, b in enumerate(sale.bracket_split):
+                writer.writerow([
+                    slot,
+                    sale.description,
+                    _fmt(sale.gain_eur, 0),
+                    sale.quantity,
+                    _fmt(b.gain_eur, 0),
+                    _fmt(b.rate, 2),
+                    _fmt(b.rate * b.gain_eur, 2),
+                    _fmt(sale.abattement_eur, 0) if j == 0 else "",
+                ])
 
 
 def write_form_2074_bloc1133(path: Path, grouping: AbattementGrouping) -> None:
@@ -275,7 +279,7 @@ def write_audit(
     else:
         lines.append(f"  Total abattement EUR: €{total_abat_eur:,.0f}")
         net_taxable = total_gain_eur - total_abat_eur
-    rates = sorted({s.abattement_rate for s in sales})
+    rates = sorted({b.rate for s in sales for b in s.bracket_split})
     rate_str = ", ".join(f"{int(r*100)}%" for r in rates)
     lines.append(f"  Rate(s) applied: {rate_str if rate_str else 'n/a'}")
     lines.append(f"  Net taxable plus-value EUR (col. H): €{net_taxable:,.2f}")
@@ -321,12 +325,7 @@ def write_audit(
             for chunk in s.lot_breakdown:
                 days_held = (s.execution_date - chunk.acquisition_date).days
                 years = days_held / 365.25
-                from .sales import (
-                    abattement_rate_for,
-                    years_held_date_to_date,
-                )
-                yrs = years_held_date_to_date(chunk.acquisition_date, s.execution_date)
-                rate = abattement_rate_for(yrs)
+                rate = abattement_rate_for_lot(chunk.acquisition_date, s.execution_date)
                 fx_note = f" fx={chunk.fx_rate}" if chunk.fx_rate is not None else ""
                 lines.append(
                     f"    lot {chunk.acquisition_date} qty={chunk.shares:>4} "
@@ -348,6 +347,12 @@ def write_audit(
     lines.append("  1042-S Box 7a (withholding) should match Total withholding USD.")
     lines.append("")
     lines.append("## Caveats")
+    if forms_unverified(year):
+        lines.append("  * Form layout, box numbers and the US 17.6% rate were checked against the")
+        lines.append(f"    revenus {FORMS_INCOME_YEAR} forms. Re-check them against the revenus {year} forms.")
+    if any(s.has_post_2018_lots for s in sales):
+        lines.append("  * Some sold lots were acquired on or after 2018-01-01: no abattement (0%).")
+        lines.append("    The 2074-ABT only covers pre-2018 titres; see the notice before filing.")
     if any(not s.cost_at_acquisition_fx for s in sales):
         lines.append("  * WARNING: without lot dates (no --prior-statement), the acquisition")
         lines.append("    cost is converted at the SALE-date FX rate. The legal rule is the")
