@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "script" / "src"))
 from impots.abattement import group_sales
 from impots.dividends import build_dividend_lines, build_form_2047
 from impots.fx import FxRates
+from impots.interest import InterestPayment, build_interest
 from impots.sales import StockSale
 from impots.statement import DividendPayment
 from impots.web.render import render_declaration
@@ -57,6 +58,15 @@ DEMO_DIVIDENDS = [
 ]
 
 
+# Shares moved to IBKR during the summer: later sales and dividends are there.
+IBKR_FROM_MONTH = 9
+DEMO_INTEREST = (10, 5, Decimal("24.00"), Decimal("4.80"))
+
+
+def _broker(month: int) -> str:
+    return "IBKR" if month >= IBKR_FROM_MONTH else "MSSB"
+
+
 def build_demo(year: int = DEFAULT_DEMO_YEAR) -> None:
     fx = FxRates.load()  # uses cached ECB rates
 
@@ -67,8 +77,10 @@ def build_demo(year: int = DEFAULT_DEMO_YEAR) -> None:
             StockSale(
                 execution_date=exec_date,
                 order_number=order,
-                plan=plan,
+                plan="" if _broker(month) == "IBKR" else plan,
                 fund=fund,
+                broker=_broker(month),
+                fee_usd=Decimal("2.40") if _broker(month) == "IBKR" else Decimal(0),
                 quantity=qty,
                 sell_price_usd_per_share=price,
                 cost_basis_usd=cost,
@@ -77,12 +89,17 @@ def build_demo(year: int = DEFAULT_DEMO_YEAR) -> None:
         )
 
     dividends = [
-        DividendPayment(date=date(year, m, d), fund=f, gross_usd=g, withholding_usd=w)
+        DividendPayment(date=date(year, m, d), fund=f, gross_usd=g, withholding_usd=w,
+                        broker=_broker(m))
         for m, d, f, g, w in DEMO_DIVIDENDS
     ]
     dividend_lines = build_dividend_lines(dividends=dividends, fx=fx)
     form_2047 = build_form_2047(dividend_lines)
     grouping = group_sales(sales)
+    month, day, gross, tax = DEMO_INTEREST
+    interest = build_interest(
+        [InterestPayment(date(year, month, day), "USD", gross, tax, "IBKR")], fx
+    )
 
     output_dir = Path(__file__).parent / "output"
     output_dir.mkdir(exist_ok=True)
@@ -93,6 +110,7 @@ def build_demo(year: int = DEFAULT_DEMO_YEAR) -> None:
         sales=sales,
         dividend_lines=dividend_lines,
         form_2047=form_2047,
+        interest=interest,
         bloc1133=grouping,
         output_path=output_path,
         fx_source="ECB / Banque de France (demo: anonymised values)",

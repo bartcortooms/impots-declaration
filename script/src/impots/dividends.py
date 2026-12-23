@@ -104,6 +104,18 @@ def build_dividend_lines(
     ]
 
 
+def totals_per_broker(lines: list[DividendLine]) -> list[tuple[str, Decimal, Decimal]]:
+    """(broker, gross USD, withholding USD): each broker sends its own 1042-S."""
+    return [
+        (
+            broker,
+            sum((l.gross_usd for l in lines if l.payment.broker == broker), Decimal(0)),
+            sum((l.withholding_usd for l in lines if l.payment.broker == broker), Decimal(0)),
+        )
+        for broker in sorted({l.payment.broker for l in lines}, reverse=True)
+    ]
+
+
 def build_form_2047(lines: list[DividendLine]) -> Form2047Section200:
     """Aggregate per-payment lines into a single États-Unis row."""
     total_gross_usd = sum((line.gross_usd for line in lines), Decimal(0))

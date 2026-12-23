@@ -143,10 +143,10 @@
       </div>
       {% endif %}
       {% if sale.lot_breakdown %}
-      <div class="app-aside" data-tag="🔍 Lots consommés (FIFO)">
+      <div class="app-aside" data-tag="🔍 Lots consommés">
         <p style="margin: 0 0 0.5rem;">
-          Attribution déterminée par diff entre l'inventaire de fin d'année
-          précédente et l'inventaire actuel, puis FIFO sur la date d'acquisition.
+          Lots de l'inventaire de fin d'année précédente dont le coût correspond
+          à celui de la cession&nbsp;; à défaut, les plus anciens d'abord (FIFO).
         </p>
         <table class="lot-breakdown-table">
           <thead>
@@ -166,7 +166,7 @@
             <tr>
               <td>{{ chunk.acquisition_date.strftime('%d %b %Y') }}</td>
               <td class="num">{{ chunk.shares | fmt_qty }}</td>
-              <td class="num">${{ chunk.cost_per_share_usd }}</td>
+              <td class="num">${{ '%.2f'|format(chunk.cost_per_share_usd) }}</td>
               <td class="num">{{ '%.2f'|format(years) }} ans</td>
               <td class="num">{{ rate_pct }} %</td>
             </tr>

@@ -22,6 +22,15 @@
     </span>
   </div>
 
+  {% if draft %}
+  <div class="help-banner warn">
+    <div>
+      <strong>BROUILLON</strong> — établi à partir de relevés qui ne couvrent pas toute
+      l'année {{ year }}. Ne déclarez pas à partir de ce document.
+    </div>
+  </div>
+  {% endif %}
+
   {% if forms_unverified %}
   <div class="help-banner warn">
     <div>

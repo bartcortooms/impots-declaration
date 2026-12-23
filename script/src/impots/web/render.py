@@ -9,7 +9,8 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from ..abattement import AbattementGrouping
-from ..dividends import DividendLine, Form2047Section200
+from ..dividends import DividendLine, Form2047Section200, totals_per_broker
+from ..interest import Form2047Interest
 from ..sales import StockSale, abattement_rate_for_lot
 from ..output import fiche_letter
 from ..tax_rules import FORMS_INCOME_YEAR, forms_unverified, option_bareme_revocable
@@ -59,7 +60,7 @@ def _fmt_int(value) -> str:
 
 def _fmt_qty(value) -> str:
     """Format a share count: whole, or with a decimal comma when fractional."""
-    return "" if value is None else f"{value:f}".replace(".", ",")
+    return "" if value is None else f"{Decimal(value):f}".replace(".", ",")
 
 
 def _fmt_money(value) -> str:
@@ -124,6 +125,8 @@ def render_declaration(
     form_2047: Form2047Section200,
     bloc1133: AbattementGrouping,
     output_path: Path,
+    interest: Form2047Interest = Form2047Interest(),
+    draft: bool = False,
     fx_source: str = "ECB / Banque de France",
 ) -> None:
     """Render the full HTML declaration to `output_path` (self-contained file)."""
@@ -161,6 +164,9 @@ def render_declaration(
         sales_total_gain_eur=total_gain_eur,
         dividend_lines=dividend_lines,
         form_2047=form_2047,
+        interest=interest,
+        dividend_totals=totals_per_broker(dividend_lines),
+        draft=draft,
         form_2074_pages=form_2074_pages,
         bloc1133=bloc1133,
         totals=totals,

@@ -167,12 +167,45 @@
     </div>
   </div>
 
+  {% if interest.lines %}
+  <h3 class="form-subsection form-subsection-with-hint">
+    <span>230 INTÉRÊTS</span>
+    <span class="form-report-hint">Reportez sur<br>déclaration<br>principale :</span>
+  </h3>
+  <div class="form-line">
+    <div class="line-label"><strong><span class="line-num">250</span> Intérêts n'ouvrant pas droit à crédit d'impôt</strong></div>
+    <div class="line-cells right">
+      <span class="form-cell computed">{{ interest.field_250 | fmt_int }}</span>
+    </div>
+  </div>
+  <div class="form-line">
+    <div class="line-label"><strong><span class="line-num">251</span> Total des intérêts imposables</strong> <em>lignes 238 + 240 + 250</em></div>
+    <div class="line-cells right">
+      <span class="form-cell formula">{{ interest.field_250 | fmt_int }}</span>
+    </div>
+  </div>
+  <div class="form-line">
+    <div class="line-label"><span class="line-num">252</span> – dont intérêts et autres produits de placement à revenu fixe</div>
+    <div class="line-cells right">
+      <span class="form-cell computed">{{ interest.field_250 | fmt_int }}</span>
+      <span class="report-to">2TR</span>
+    </div>
+  </div>
+  <p class="form-rule">
+    <em>Intérêts versés par votre courtier irlandais, imposables uniquement en France
+    (notice 2047&nbsp;: «&nbsp;IRLANDE int. c/&nbsp;»)&nbsp;: montant net de la retenue irlandaise
+    ({{ interest.withholding_eur | fmt_money }}&nbsp;€), sans crédit d'impôt. Cette retenue se
+    réclame à l'Irlande.</em>
+  </p>
+  {% endif %}
+
   <div class="app-aside" data-tag="📋 Reports">
     <h4>Reports vers la 2042 / 2042C</h4>
     <ul style="margin: 0.4rem 0; padding-left: 1.5rem;">
       <li>F222 → case <code>2DC</code> de la 2042 (auto-rempli — abattement 40% si option barème) : {{ form_2047.field_222 | fmt_int }}</li>
       <li>F223 → case <code>2TS</code> de la 2042 : {{ form_2047.field_223 | fmt_int }}</li>
       <li>F224 → case <code>2FU</code> de la 2042 : {{ form_2047.field_224 | fmt_int }}</li>
+      {% if interest.lines %}<li>F252 → case <code>2TR</code> de la 2042 : {{ interest.field_250 | fmt_int }}</li>{% endif %}
       <li>F207 → case <code>8VL</code> de la 2042C : {{ form_2047.field_207 | fmt_int }}</li>
       <li>F208 → case <code>8PL</code> de la 2042C : {{ form_2047.field_208 | fmt_int }}</li>
     </ul>
