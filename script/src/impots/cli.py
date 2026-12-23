@@ -37,6 +37,11 @@ from .output import (
 )
 from .sales import apply_lot_breakdown, build_sales
 from .statement import parse as parse_statement
+from .tax_rules import (
+    ABATTEMENT_ACQUISITION_CUTOFF,
+    FORMS_INCOME_YEAR,
+    forms_unverified,
+)
 from .web.render import render_declaration
 from .withdrawals import parse as parse_withdrawals
 
@@ -90,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build French tax declaration inputs from a foreign-broker stock statement.",
     )
-    parser.add_argument("year", type=int, help="Fiscal year (e.g., 2025)")
+    parser.add_argument("year", type=int, help="Income year, not filing year (e.g., 2026 for the declaration filed in spring 2027)")
     parser.add_argument(
         "--data-dir",
         "-d",
@@ -208,6 +213,22 @@ def main(argv: list[str] | None = None) -> int:
             "           every sale qualifies for 65 %. Only safe if every sold share\n"
             "           came from a lot vested ≥ 8 years before the sale date AND\n"
             "           before 2018-01-01. See docs/USER_GUIDE.md → Acquisition dates.",
+            file=sys.stderr,
+        )
+    if (
+        not prior_statement_pdf
+        and args.all_acquired_before
+        and args.all_acquired_before > ABATTEMENT_ACQUISITION_CUTOFF
+    ):
+        print(
+            "  WARNING: cutoff is after 2018-01-01, so sold lots may be ineligible —\n"
+            "           applying 0 % abattement. Use --prior-statement for per-lot rates.",
+            file=sys.stderr,
+        )
+    if forms_unverified(args.year):
+        print(
+            f"  WARNING: form layout and rates were checked against the revenus\n"
+            f"           {FORMS_INCOME_YEAR} forms — re-check against the revenus {args.year} forms.",
             file=sys.stderr,
         )
     if not prior_statement_pdf:

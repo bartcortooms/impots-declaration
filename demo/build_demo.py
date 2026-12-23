@@ -28,7 +28,7 @@ from impots.statement import DividendPayment
 from impots.web.render import render_declaration
 
 
-DEFAULT_DEMO_YEAR = 2024
+DEFAULT_DEMO_YEAR = 2026
 
 # Anonymised fictional sales — month/day are fixed, year is filled in at build
 # time. Order: chronological by execution date.
@@ -36,7 +36,7 @@ DEMO_SALES_INPUT = [
     # (month, day, order_number, plan, fund, qty, price_usd, cost_basis_usd)
     (2, 12, "SALE-001", "RSU Class A", "ACMA - NASDAQ", 50,
      Decimal("185.50"), Decimal("1200.00")),
-    (4, 3,  "SALE-002", "RSU Class B", "ACMB - NASDAQ",  100,
+    (4, 2,  "SALE-002", "RSU Class B", "ACMB - NASDAQ",  100,
      Decimal("162.30"), Decimal("1500.00")),
     (7, 17, "SALE-003", "RSU Class A", "ACMA - NASDAQ", 200,
      Decimal("210.00"), Decimal("4800.00")),

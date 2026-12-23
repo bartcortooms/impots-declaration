@@ -9,7 +9,8 @@ Abattement rate: by default we assume every sold lot is ≥ 8 years old AND
 acquired before 2018-01-01, so the rate is 65% across the board. If the
 caller passes `acquired_before=<date>`, we instead compute the rate per
 sale conservatively from `sale_date − acquired_before` (date-to-date),
-giving 0% / 50% / 65% per the holding-period brackets.
+giving 0% / 50% / 65% per the holding-period brackets — or 0% when the
+cutoff is after 2018-01-01, since the lots may then be ineligible.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .fx import FxRates
 from .statement import Sale as StatementSale, Statement, WithdrawalBlock
+from .tax_rules import ABATTEMENT_ACQUISITION_CUTOFF
 from .withdrawals import WithdrawalRow
 
 
@@ -57,6 +59,25 @@ def abattement_rate_for(years_held: int) -> Decimal:
     if years_held < 8:
         return ABATTEMENT_RATE_2YR
     return ABATTEMENT_RATE_8YR
+
+
+def abattement_rate_for_lot(acquisition_date: date, sale_date: date) -> Decimal:
+    """Droit-commun rate for one lot: 0 % if acquired from 2018-01-01 onwards,
+    otherwise by holding period."""
+    if acquisition_date >= ABATTEMENT_ACQUISITION_CUTOFF:
+        return ABATTEMENT_RATE_NONE
+    return abattement_rate_for(years_held_date_to_date(acquisition_date, sale_date))
+
+
+def abattement_rate_for_cutoff(acquired_before: date, sale_date: date) -> Decimal:
+    """Conservative rate when all lots were acquired strictly before a date.
+
+    A cutoff of exactly 2018-01-01 is still eligible ("strictly before"); any
+    later cutoff may include ineligible lots, so it gets 0 %.
+    """
+    if acquired_before > ABATTEMENT_ACQUISITION_CUTOFF:
+        return ABATTEMENT_RATE_NONE
+    return abattement_rate_for(years_held_date_to_date(acquired_before, sale_date))
 
 
 @dataclass(frozen=True)
@@ -220,9 +241,12 @@ class StockSale:
             ]
         groups: dict[Decimal, list[LotChunk]] = {}
         for chunk in self.lot_breakdown:
-            years = years_held_date_to_date(chunk.acquisition_date, self.execution_date)
-            rate = abattement_rate_for(years)
+            rate = abattement_rate_for_lot(chunk.acquisition_date, self.execution_date)
             groups.setdefault(rate, []).append(chunk)
+        if len(groups) == 1:
+            # N05 = N02: use the form-style rounded gain, not a full-precision one.
+            [rate] = groups
+            return [BracketSlice(rate=rate, quantity=self.quantity, gain_eur=self.gain_eur)]
         slices: list[BracketSlice] = []
         # 65% first, 50% next, 0% last — matches form column order.
         for rate in (ABATTEMENT_RATE_8YR, ABATTEMENT_RATE_2YR, ABATTEMENT_RATE_NONE):
@@ -250,11 +274,15 @@ class StockSale:
         (e.g. gain_usd × fx = 10800.97 → 10801; × 65% = 7020.65 → 7021,
         whereas form auto-calcs 10800 × 65% = 7020).
         """
-        splits = self.bracket_split
-        if len(splits) == 1:
-            return _round(self.gain_eur * splits[0].rate, 0)
-        # Multi-bracket: sum already-rounded N07s per bracket (matches form).
-        return sum((_round(s.gain_eur * s.rate, 0) for s in splits), Decimal(0))
+        return sum((_round(s.gain_eur * s.rate, 0) for s in self.bracket_split), Decimal(0))
+
+    @property
+    def has_post_2018_lots(self) -> bool:
+        """True when a known lot is too recent for any abattement."""
+        return any(
+            c.acquisition_date >= ABATTEMENT_ACQUISITION_CUTOFF
+            for c in self.lot_breakdown or ()
+        )
 
     @property
     def description(self) -> str:
@@ -325,9 +353,7 @@ def build_sales(
             )
         statement_sale = _find_matching_statement_sale(statement.sales, block, row)
         if acquired_before is not None:
-            rate = abattement_rate_for(
-                years_held_date_to_date(acquired_before, row.execution_date)
-            )
+            rate = abattement_rate_for_cutoff(acquired_before, row.execution_date)
         else:
             rate = ABATTEMENT_RATE_8YR
         sales.append(

@@ -11,6 +11,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from ..abattement import AbattementGrouping
 from ..dividends import DividendLine, Form2047Section200
 from ..sales import StockSale
+from ..tax_rules import FORMS_INCOME_YEAR, forms_unverified, option_bareme_revocable
 
 
 _TEMPLATES_PKG = "impots.web"
@@ -31,22 +32,6 @@ class Form2074Page:
     sales: list[StockSale]
 
 
-@dataclass(frozen=True)
-class FicheSlot:
-    """One slot of the fiche 2074-ABT (a single sale's abattement breakdown)."""
-
-    letter: str  # A, B, C, …
-    sale: StockSale
-    n07: Decimal  # sale.abattement_rate × N05, with decimal precision (matches fiche)
-
-
-@dataclass(frozen=True)
-class FichePage:
-    """A page of the fiche 2074-ABT, holding up to 2 slots."""
-
-    slots: list[FicheSlot]
-
-
 def _paginate_form_2074(sales: list[StockSale], per_page: int = 3) -> list[Form2074Page]:
     pages = []
     for i in range(0, len(sales), per_page):
@@ -58,24 +43,6 @@ def _paginate_form_2074(sales: list[StockSale], per_page: int = 3) -> list[Form2
                 sales=chunk,
             )
         )
-    return pages
-
-
-_SLOT_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-
-def _paginate_fiche(sales: list[StockSale], per_page: int = 2) -> list[FichePage]:
-    slots = [
-        FicheSlot(
-            letter=_SLOT_LETTERS[i],
-            sale=sale,
-            n07=sale.abattement_rate * sale.gain_eur,
-        )
-        for i, sale in enumerate(sales)
-    ]
-    pages = []
-    for i in range(0, len(slots), per_page):
-        pages.append(FichePage(slots=slots[i : i + per_page]))
     return pages
 
 
@@ -156,7 +123,6 @@ def render_declaration(
 
     sales_sorted = sorted(sales, key=lambda s: s.execution_date)
     form_2074_pages = _paginate_form_2074(sales_sorted)
-    fiche_pages = _paginate_fiche(sales_sorted)
 
     total_gain_usd = sum((s.gain_usd for s in sales_sorted), Decimal(0))
     total_gain_eur = sum((s.gain_eur for s in sales_sorted), Decimal(0))
@@ -177,6 +143,9 @@ def render_declaration(
 
     html = template.render(
         year=year,
+        forms_income_year=FORMS_INCOME_YEAR,
+        forms_unverified=forms_unverified(year),
+        option_revocable=option_bareme_revocable(year),
         fx_source=fx_source,
         inline_css=inline_css,
         inline_js=inline_js,
@@ -186,7 +155,6 @@ def render_declaration(
         dividend_lines=dividend_lines,
         form_2047=form_2047,
         form_2074_pages=form_2074_pages,
-        fiche_pages=fiche_pages,
         bloc1133=bloc1133,
         totals=totals,
     )

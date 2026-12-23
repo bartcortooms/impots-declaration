@@ -22,6 +22,16 @@
     </span>
   </div>
 
+  {% if forms_unverified %}
+  <div class="help-banner warn">
+    <div>
+      Mise en page, numéros de cases et taux de 17,6&nbsp;% (États-Unis) vérifiés sur les
+      <strong>formulaires des revenus {{ forms_income_year }}</strong>. Recontrôlez-les avec
+      les formulaires et notices des revenus {{ year }} avant de déclarer.
+    </div>
+  </div>
+  {% endif %}
+
   {% block content %}{% endblock %}
 
   <footer class="app-footer">
