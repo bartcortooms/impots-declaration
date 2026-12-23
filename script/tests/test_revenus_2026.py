@@ -71,15 +71,19 @@ def test_mixed_lots_are_split_in_outputs(tmp_path):
     sale = _mixed_sale()
     assert sale.abattement_eur == Decimal("3120")  # 4800 × 65 %, nothing on 3200
     csv_path = tmp_path / "fiche.csv"
-    write_form_2074_abt_fiche(csv_path, [sale])
+    write_form_2074_abt_fiche(csv_path, group_sales([sale]))
     rows = csv_path.read_text().splitlines()[1:]
-    assert [r.split(",")[4:] for r in rows] == [
+    assert [r.split(",")[5:] for r in rows] == [
         ["4800", "0.65", "3120.00", "3120"],
         ["3200", "0.00", "0.00", ""],
     ]
     html = _render(tmp_path, 2026, [sale])
     assert "4 800" in html and "3 200" in html
     assert "aucun abattement, quelle que soit" in html
+    # The lot table must agree: 65 % for the 2016 lot, 0 % for the 2018 one.
+    lots = html.split('class="lot-breakdown-table"')[1].split("</table>")[0]
+    assert "65 %" in lots.split("01 Mar 2018")[0]
+    assert "65 %" not in lots.split("01 Mar 2018")[1]
 
 
 def test_2op_wording_and_form_warning_depend_on_year(tmp_path):

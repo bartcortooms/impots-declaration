@@ -41,7 +41,7 @@ class ConsumedLot:
     fund: str
     acquisition_date: date
     cost_per_share_usd: Decimal
-    shares_consumed: int
+    shares_consumed: int | Decimal
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ class SaleAttribution:
     order_number: str
     execution_date: date
     fund: str
-    quantity: int
+    quantity: int | Decimal
     chunks: list[LotChunk]
 
     def __post_init__(self) -> None:
@@ -125,11 +125,11 @@ def attribute_sales(
         lots.sort(key=lambda x: x[0])
 
     # Per-fund quantity validation upfront — better error than running out mid-FIFO.
-    sale_qty_by_fund: dict[str, int] = {}
+    sale_qty_by_fund: dict[str, int | Decimal] = {}
     for s in sorted_sales:
-        sale_qty_by_fund[s.fund] = sale_qty_by_fund.get(s.fund, 0) + int(s.quantity)
+        sale_qty_by_fund[s.fund] = sale_qty_by_fund.get(s.fund, 0) + s.quantity
     for fund, qty in sale_qty_by_fund.items():
-        lot_qty = sum(int(l[1]) for l in lots_by_fund.get(fund, []))
+        lot_qty = sum(l[1] for l in lots_by_fund.get(fund, []))
         if qty != lot_qty:
             raise ValueError(
                 f"Fund '{fund}': sold {qty} shares this year but consumed-lot diff "
@@ -145,20 +145,20 @@ def attribute_sales(
             raise ValueError(
                 f"No consumed lots found for sale {sale.order_number} fund {sale.fund!r}."
             )
-        chunks = _consume_fifo(int(sale.quantity), lots, sale.order_number)
+        chunks = _consume_fifo(sale.quantity, lots, sale.order_number)
         attributions.append(
             SaleAttribution(
                 order_number=sale.order_number,
                 execution_date=sale.execution_date,
                 fund=sale.fund,
-                quantity=int(sale.quantity),
+                quantity=sale.quantity,
                 chunks=chunks,
             )
         )
     return attributions
 
 
-def _consume_fifo(quantity: int, lots: list, order_number: str) -> list[LotChunk]:
+def _consume_fifo(quantity: int | Decimal, lots: list, order_number: str) -> list[LotChunk]:
     """Consume `quantity` shares from `lots` (oldest first), decrementing in place."""
     chunks: list[LotChunk] = []
     remaining = quantity
@@ -168,7 +168,7 @@ def _consume_fifo(quantity: int, lots: list, order_number: str) -> list[LotChunk
         acq_date, available, cost_per_share, _lot_id = lot
         if available <= 0:
             continue
-        take = min(int(available), remaining)
+        take = min(available, remaining)
         chunks.append(
             LotChunk(
                 acquisition_date=acq_date,

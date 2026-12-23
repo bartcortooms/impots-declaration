@@ -10,9 +10,9 @@
         report d'imposition, pas de PEAC.
       </p>
       <p class="page-summary">
-        <strong>903 PV</strong> = <strong>{{ sales_total_gain_eur | fmt_int }}&nbsp;EUR</strong>
-        (somme des {{ sales | length }} lignes 524)
-        · <strong>913 Total</strong> = {{ sales_total_gain_eur | fmt_int }} PV / 0 MV
+        <strong>903 PV</strong> = <strong>{{ bloc1133.gross_gain_eur | fmt_int }}&nbsp;EUR</strong>
+        · <strong>903 MV</strong> = <strong>{{ bloc1133.year_losses_eur | fmt_int }}&nbsp;EUR</strong>
+        (lignes 524 positives et négatives des {{ sales | length }} cessions)
       </p>
     </div>
   </div>
@@ -44,8 +44,8 @@
       </tr>
       <tr>
         <td class="line-label"><span class="line-num">903</span> <strong>Valeurs mobilières, droits sociaux, titres assimilés : résultats déterminés par vous-même</strong> <em>report ligne(s) 524 : col. PV si +, col. MV si −</em></td>
-        <td class="value"><span class="form-cell formula">{{ sales_total_gain_eur | fmt_int }}</span></td>
-        <td class="value"><span class="form-cell empty"></span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.gross_gain_eur | fmt_int }}</span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.year_losses_eur | fmt_int }}</span></td>
       </tr>
       <tr>
         <td class="line-label"><span class="line-num">904</span> Valeurs mobilières, droits sociaux, titres assimilés : calcul de vos intermédiaires <em>report lignes (542 + 545 + 549) en col. PV et ligne 541 en col. MV</em></td>
@@ -94,8 +94,8 @@
       </tr>
       <tr class="totaux">
         <td class="line-label"><span class="line-num">913</span> <strong>Total</strong></td>
-        <td class="value"><span class="form-cell formula">{{ sales_total_gain_eur | fmt_int }}</span></td>
-        <td class="value"><span class="form-cell formula">0</span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.gross_gain_eur | fmt_int }}</span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.year_losses_eur | fmt_int }}</span></td>
       </tr>
     </tbody>
   </table>
@@ -197,13 +197,13 @@
     <tbody>
       <tr class="totaux">
         <td class="line-label"><span class="line-num">945</span> <strong>Total des plus-values du cadre 9</strong></td>
-        <td class="value"><span class="form-cell formula">{{ sales_total_gain_eur | fmt_int }}</span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.gross_gain_eur | fmt_int }}</span></td>
         <td></td>
       </tr>
       <tr class="totaux">
         <td class="line-label"><span class="line-num">946</span> <strong>Total des moins-values du cadre 9</strong></td>
         <td></td>
-        <td class="value"><span class="form-cell formula">0</span></td>
+        <td class="value"><span class="form-cell formula">{{ bloc1133.year_losses_eur | fmt_int }}</span></td>
       </tr>
     </tbody>
   </table>
@@ -232,14 +232,22 @@
       la ligne <strong>903</strong> reprend la somme des lignes 524 de chaque
       Titre du cadre 5 § 510, et les lignes <strong>913</strong> / <strong>945</strong> /
       <strong>946</strong> sont calculées automatiquement. Aucune saisie à
-      effectuer — vérifiez juste que <strong>{{ sales_total_gain_eur | fmt_int }}</strong>
-      apparaît bien en 903 PV et 913 PV (et 0 en 913 MV).
+      effectuer — vérifiez juste que <strong>{{ bloc1133.gross_gain_eur | fmt_int }}</strong>
+      apparaît bien en 903 PV et 913 PV, et
+      <strong>{{ bloc1133.year_losses_eur | fmt_int }}</strong> en 903 MV et 913 MV.
     </p>
     <p style="margin: 0;">
       <strong>Cadre 10</strong> n'est à remplir que si vous reportez des
       moins-values d'années antérieures (cases 3VH des 2042 de {{ year - 10 }} à {{ year - 1 }}).
-      Notre outil ne reçoit pas de moins-values antérieures via
-      <code>--prior-losses-eur</code> — laissez toutes les cases vides.
+      {% if bloc1133.loss_imputation.prior_losses_declared_eur > 0 %}
+      Vous avez indiqué
+      <strong>{{ bloc1133.loss_imputation.prior_losses_declared_eur | fmt_int }}&nbsp;EUR</strong>
+      au total&nbsp;: répartissez ce montant par année d'origine, en reprenant le
+      cadre&nbsp;12 de votre 2074 de l'an dernier.
+      {% else %}
+      Aucune n'a été indiquée via <code>--prior-losses-eur</code> — laissez
+      toutes les cases vides.
+      {% endif %}
     </p>
   </div>
 </section>

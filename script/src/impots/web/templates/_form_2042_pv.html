@@ -15,6 +15,10 @@
         <strong>3VG</strong> = {{ bloc1133.total_gain_eur | fmt_int }}&nbsp;EUR
         ·
         <strong>3SG</strong> = {{ bloc1133.total_abattement_eur | fmt_int }}&nbsp;EUR
+        {% if bloc1133.unused_year_loss_eur > 0 %}
+        ·
+        <strong>3VH</strong> = {{ bloc1133.unused_year_loss_eur | fmt_int }}&nbsp;EUR
+        {% endif %}
         ·
         Imposable au barème (avec 2OP)&nbsp;:
         <strong>{{ (bloc1133.total_gain_eur - bloc1133.total_abattement_eur) | fmt_int }}&nbsp;EUR</strong>
@@ -53,9 +57,15 @@
         <em>(résiduel après compensation intra-année — laisser vide si pas
         de moins-value de l'année)</em>
       </td>
+      {% if bloc1133.unused_year_loss_eur > 0 %}
+      <td class="line-input"><span class="form-cell computed">{{ bloc1133.unused_year_loss_eur | fmt_int }}</span></td>
+      <td class="line-code">3VH</td>
+      <td class="line-status"><span class="status-badge todo">À saisir</span></td>
+      {% else %}
       <td class="line-input"><span class="form-cell empty"></span></td>
       <td class="line-code">3VH</td>
       <td class="line-status"><span class="status-badge na">—</span></td>
+      {% endif %}
     </tr>
     <tr>
       <td class="line-label">Gain levée d'options sur titres (PME, &lt; 5 ans, taux 18&nbsp;%)</td>

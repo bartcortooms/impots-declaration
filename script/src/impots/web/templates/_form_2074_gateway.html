@@ -99,7 +99,11 @@
     <div class="opt-body">
       <div class="sub-main">
         <strong>{{ label }}</strong>
+        {% if n == '❼' and bloc1133.loss_imputation.prior_losses_declared_eur > 0 %}
+        <span class="status-badge todo">À cocher</span>
+        {% else %}
         <span class="status-badge na">Laisser vide</span>
+        {% endif %}
       </div>
     </div>
   </div>
