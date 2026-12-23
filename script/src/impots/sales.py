@@ -20,6 +20,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from .fx import FxRates
+from .ibkr import BROKER as IBKR, IbkrSale
 from .statement import Sale as StatementSale, Statement, WithdrawalBlock, as_quantity
 from .tax_rules import ABATTEMENT_ACQUISITION_CUTOFF
 from .withdrawals import WithdrawalRow
@@ -136,6 +137,10 @@ class StockSale:
     # Settlement date (règlement-livraison); None only when unknown.
     settlement_date: date | None = None
 
+    # Broker abbreviation shown on the forms, and its commission on the sale.
+    broker: str = "MSSB"
+    fee_usd: Decimal = Decimal(0)
+
     # Sale-level abattement rate (used when there's no lot-level breakdown).
     abattement_rate: Decimal = ABATTEMENT_RATE_8YR
 
@@ -217,8 +222,8 @@ class StockSale:
 
     @property
     def frais_cession_eur(self) -> Decimal:
-        """Field 517. RSU-style sales have no acquisition cost on the seller's side."""
-        return Decimal(0)
+        """Field 517: the broker's commission, in whole euros."""
+        return _round(self.fee_usd * self.fx_rate, 0)
 
     @property
     def prix_cession_net_eur(self) -> Decimal:
@@ -272,7 +277,8 @@ class StockSale:
                 cost_eur = sum(c.cost_eur for c in chunks)
             else:
                 cost_eur = sum(c.cost_per_share_usd * c.shares for c in chunks) * self.fx_rate
-            gain_eur = _round(proceeds_eur - cost_eur, 0)
+            fees_eur = self.frais_cession_eur * qty / self.quantity
+            gain_eur = _round(proceeds_eur - fees_eur - cost_eur, 0)
             slices.append(BracketSlice(rate=rate, quantity=qty, gain_eur=gain_eur))
         return slices
 
@@ -327,15 +333,21 @@ class StockSale:
         `limiteTA`). We use the same string for both forms so the
         designation matches across 2074 cadre 510 and 2074-ABT N01.
         "Actions" prefix is dropped (redundant — the section already
-        declares we list valeurs mobilières); broker is abbreviated to
-        "MSSB" (Morgan Stanley Smith Barney) since the full name would
+        declares we list valeurs mobilières); the broker is abbreviated
+        ("MSSB" = Morgan Stanley Smith Barney) since the full name would
         already overflow on its own. A plan name that is too long is cut.
         """
         ticker = self.fund.split(" - ")[0] if " - " in self.fund else self.fund
-        room = MAX_DESCRIPTION - len(f"{ticker} () - MSSB")
-        if room < 1:
-            return f"{ticker[:MAX_DESCRIPTION - len(' - MSSB')]} - MSSB"
-        return f"{ticker} ({self.plan[:room].rstrip()}) - MSSB"
+        suffix = f" - {self.broker}"
+        room = MAX_DESCRIPTION - len(f"{ticker} (){suffix}")
+        if room < 1 or not self.plan:
+            return ticker[:MAX_DESCRIPTION - len(suffix)] + suffix
+        return f"{ticker} ({self.plan[:room].rstrip()}){suffix}"
+
+    @property
+    def label(self) -> str:
+        """Short name for tables: the plan, or the share for brokers without plans."""
+        return self.plan or self.fund
 
 
 def apply_lot_breakdown(
@@ -371,10 +383,11 @@ def settles_next_year(row: WithdrawalRow, statement: Statement) -> bool:
     """
     if not row.is_share_sale:
         return False
+    year_end = date(statement.period_start.year, 12, 31)
     for block in statement.withdrawals:
         if block.reference_number == row.order_number:
-            return block.settlement_date > statement.period_end
-    return 0 <= (statement.period_end - row.execution_date).days < 7
+            return block.settlement_date > year_end
+    return 0 <= (year_end - row.execution_date).days < 7
 
 
 def build_sales(
@@ -432,6 +445,35 @@ def build_sales(
         )
     sales.sort(key=lambda s: s.cession_date)
     return sales
+
+
+def build_ibkr_sales(
+    ibkr_sales: list[IbkrSale],
+    *,
+    fx: FxRates,
+    acquired_before: date | None = None,
+) -> list[StockSale]:
+    return [
+        StockSale(
+            execution_date=s.trade_date,
+            settlement_date=s.settlement_date,
+            order_number=s.order_number,
+            plan="",
+            fund=s.fund,
+            quantity=s.quantity,
+            sell_price_usd_per_share=s.price_usd,
+            cost_basis_usd=s.cost_basis_usd,
+            fx_rate=fx.rate(s.settlement_date),
+            broker=IBKR,
+            fee_usd=s.fee_usd,
+            abattement_rate=(
+                ABATTEMENT_RATE_8YR
+                if acquired_before is None
+                else abattement_rate_for_cutoff(acquired_before, s.settlement_date)
+            ),
+        )
+        for s in ibkr_sales
+    ]
 
 
 def _find_matching_statement_sale(

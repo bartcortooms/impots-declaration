@@ -23,6 +23,7 @@ uv run python demo/build_demo.py [year]
 
 - **4 fictional share sales** spread across the year
 - **8 quarterly dividend payments** (4 quarters × 2 share classes)
+- A move to a second broker (IBKR) in the summer, with some interest there
 - Total fictional gain: ~$90k USD / ~€83k EUR
 - Fictional abattement (65%): ~€54k
 - Sale dates, order numbers, prices, and cost bases are made up.

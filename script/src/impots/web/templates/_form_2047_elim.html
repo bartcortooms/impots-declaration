@@ -91,7 +91,7 @@
       La case <strong>8PL</strong> ne l'est pas&nbsp;: saisissez-y
       <strong>{{ form_2047.field_208 | fmt_int }}</strong> (= F208).
       Les autres lignes (Intérêts, Impatriés, Plus-values) ne s'appliquent
-      pas — les plus-values sur titres américains sont, par l'article 13 de
+      pas{% if interest.lines %} (vos intérêts irlandais n'ouvrent pas droit à crédit d'impôt){% endif %} — les plus-values sur titres américains sont, par l'article 13 de
       la convention franco-américaine, imposables exclusivement en France et
       n'ouvrent pas droit à crédit d'impôt étranger. Le second tableau
       (Déclarant 1/2/Pers. à charge → 8VM, 8WM, 8UM, 8PM) concerne des

@@ -1,6 +1,7 @@
 """Parse the per-sale activity CSV from the broker.
 
-Each row is either a share sale or a cash withdrawal (Plan='Cash'). Cash
+Each row is a share sale, a share transfer to another broker (blank Type) or a
+cash withdrawal (Plan='Cash'). Transfers are not taxable. Cash
 rows are dividend wire-outs to the user's bank — not taxable events on
 their own (see notes.md). The script filters those out.
 
@@ -41,10 +42,11 @@ class WithdrawalRow:
     price_usd: Decimal  # share price; $1.00 for Cash wire-outs
     quantity: Decimal  # negative in the CSV; we store positive
     net_amount_usd: Decimal
+    is_transfer: bool = False  # shares sent to another broker
 
     @property
     def is_share_sale(self) -> bool:
-        return self.plan != "Cash"
+        return self.plan != "Cash" and not self.is_transfer
 
 
 def _parse_money(s: str) -> Decimal:
@@ -77,11 +79,17 @@ def parse(csv_path: Path | str) -> list[WithdrawalRow]:
                     price_usd=_parse_money(raw["Price"]),
                     quantity=abs(_parse_money(raw["Quantity"])),
                     net_amount_usd=_parse_money(raw["Net Amount"]),
+                    # Transfers have a price, but no type and no proceeds.
+                    is_transfer=(
+                        plan != "Cash"
+                        and raw.get("Type", "Sale").strip() == ""
+                        and not _parse_money(raw["Net Amount"])
+                    ),
                 )
             )
     return rows
 
 
 def share_sales(rows: list[WithdrawalRow]) -> list[WithdrawalRow]:
-    """Filter to actual share sales (exclude Cash dividend wire-outs)."""
+    """Filter to actual share sales (exclude Cash wire-outs and transfers)."""
     return [r for r in rows if r.is_share_sale]

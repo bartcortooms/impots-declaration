@@ -162,6 +162,23 @@ the 15% gross cap:
 Field 204 = 17.6 stays hardcoded for US-source dividends. Re-verify each
 year against the current notice.
 
+## Interest at IBKR Ireland → Form 2047, section 230
+
+IBKR Ireland withholds 20% Irish tax on credit interest. Notice 2047 lists
+"IRLANDE div., int. c/": taxable only in France, so no tax credit. It goes on line
+250, **net** of the Irish tax (notice 2047, "220, 250"), then 251 and 252 →
+**2TR**. The Irish tax can be claimed back from Ireland, or avoided with a
+residence certificate given to IBKR.
+
+IBKR Ireland apparently sends no IFU for an ordinary account (several French
+guides; no IBKR page found, checked 2026-12-23), so nothing is pre-filled.
+
+## Moving shares to another broker
+
+A transfer between your own accounts is not a cession. In the Withdrawals Report
+it is a row with a price but an empty *Type*; in the statement, a "Transfer out"
+row with its cost. Lots are followed by that cost.
+
 ## Withdrawals Report: "Cash" rows explained
 
 The `Cash` rows in the Withdrawals Report (Plan=Cash, $1.00 price, reference
@@ -196,7 +213,7 @@ Field semantics, from `notices/notice2074.pdf` § 510 (pages 9–11):
   transaction boursière a été conclue"
 - **515** "Nombre de titres cédés"
 - **516** = 514 × 515 ("Montant global", computed)
-- **517** "Frais de cession" (typically 0 for stock sales) — deducted from 516
+- **517** "Frais de cession" (0 for Morgan Stanley; IBKR's commission) — deducted from 516
   to give 518
 - **518** = 516 − 517 ("Prix de cession net")
 - **520** "Prix ou valeur d'acquisition unitaire" — the tool uses the cost of
@@ -256,6 +273,10 @@ All page references below are to `notice2074ABT.pdf`.
    N04/R04: "il convient de considérer que les titres que vous avez cédés
    ou rachetés sont ceux qui avaient les dates d'acquisition les plus
    anciennes dans votre portefeuille".)
+   The tool instead uses the lots the broker actually sold, identified by their
+   cost, in line with treating the lots as identifiable (see
+   [Acquisition cost](#acquisition-cost-per-lot-or-weighted-average)). The rate
+   only differs if you hold both pre-2018 and later lots.
 6. **Multi-lot sales straddling thresholds must be split.** If a sale's lots
    span an abattement bracket boundary (2-year or 8-year mark), the
    plus-value must be repartitioned across buckets and abattement computed

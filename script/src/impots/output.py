@@ -7,7 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from .abattement import AbattementGrouping
-from .dividends import DividendLine, Form2047Section200
+from .dividends import DividendLine, Form2047Section200, totals_per_broker
+from .interest import Form2047Interest
 from .sales import StockSale, abattement_rate_for_lot
 from .tax_rules import FORMS_INCOME_YEAR, forms_unverified
 
@@ -29,7 +30,7 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
         writer.writerow([
-            "Settlement date", "Order number", "Plan", "Quantity",
+            "Settlement date", "Order number", "Broker", "Plan", "Quantity",
             "Sell price USD", "Cost basis USD", "Cost/share USD",
             "Gain USD",
             "FX rate (USD→EUR)",
@@ -41,7 +42,8 @@ def write_stock_sales(path: Path, sales: list[StockSale]) -> None:
             writer.writerow([
                 _fmt_date(s.cession_date),
                 s.order_number,
-                s.plan,
+                s.broker,
+                s.label,
                 s.quantity,
                 _fmt(s.sell_price_usd_per_share, 2),
                 _fmt(s.cost_basis_usd, 2),
@@ -163,7 +165,7 @@ def write_form_2074_bloc1133(path: Path, grouping: AbattementGrouping) -> None:
         ])
         for slot in grouping.slots:
             constituents = "; ".join(
-                f"{s.cession_date.isoformat()} {s.plan} qty={s.quantity}"
+                f"{s.cession_date.isoformat()} {s.label} qty={s.quantity}"
                 for s in slot.constituent_sales
             )
             writer.writerow([
@@ -195,7 +197,7 @@ def write_dividends_raw(path: Path, lines: list[DividendLine]) -> None:
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
         writer.writerow([
-            "Payment date", "Fund",
+            "Payment date", "Broker", "Fund",
             "Gross USD", "Withholding USD", "Net USD",
             "FX rate (USD→EUR)",
             "Gross EUR", "Withholding EUR", "Net EUR",
@@ -203,6 +205,7 @@ def write_dividends_raw(path: Path, lines: list[DividendLine]) -> None:
         for line in lines:
             writer.writerow([
                 _fmt_date(line.payment.date),
+                line.payment.broker,
                 line.payment.fund,
                 _fmt(line.gross_usd, 2),
                 _fmt(line.withholding_usd, 2),
@@ -214,7 +217,9 @@ def write_dividends_raw(path: Path, lines: list[DividendLine]) -> None:
             ])
 
 
-def write_form_2047(path: Path, form: Form2047Section200) -> None:
+def write_form_2047(
+    path: Path, form: Form2047Section200, interest: Form2047Interest = Form2047Interest()
+) -> None:
     """Aggregated single-country (États-Unis) entry for form 2047 section 200."""
     with open(path, "w", newline="") as fp:
         writer = csv.writer(fp)
@@ -247,6 +252,8 @@ def write_form_2047(path: Path, form: Form2047Section200) -> None:
             form.field_224,
         ])
         writer.writerow([])
+        writer.writerow(["F250 Intérêts sans crédit d'impôt (=251, 252 →2TR)", interest.field_250])
+        writer.writerow([])
         writer.writerow(["Audit (USD source totals)"])
         writer.writerow(["Total gross dividends USD", _fmt(form.total_gross_usd, 2)])
         writer.writerow(["Total withholding USD", _fmt(form.total_withholding_usd, 2)])
@@ -261,11 +268,15 @@ def write_audit(
     dividend_lines: list[DividendLine],
     form_2047: Form2047Section200,
     grouping: AbattementGrouping,
+    interest: Form2047Interest = Form2047Interest(),
+    draft: bool = False,
     fx_source: str = "ECB historical reference rates (mirrored by Banque de France)",
 ) -> None:
     """Human-readable audit summary."""
     lines: list[str] = []
     lines.append(f"# Tax declaration audit — fiscal year {year}")
+    if draft:
+        lines.append("DRAFT — made from partial-year statements. Do not file from it.")
     lines.append("")
     lines.append(f"FX rate source: {fx_source}")
     lines.append("")
@@ -320,7 +331,7 @@ def write_audit(
     lines.append("")
     # Per-sale FIFO lot attribution (only when prior-year statement reconciliation ran)
     if any(s.lot_breakdown for s in sales):
-        lines.append("## Per-sale lot attribution (FIFO from prior-year statement)")
+        lines.append("## Per-sale lot attribution (from the prior-year lots)")
         for s in sales:
             if not s.lot_breakdown:
                 continue
@@ -332,7 +343,7 @@ def write_audit(
                 fx_note = f" fx={chunk.fx_rate}" if chunk.fx_rate is not None else ""
                 lines.append(
                     f"    lot {chunk.acquisition_date} qty={chunk.shares:>4} "
-                    f"cost/share=${chunk.cost_per_share_usd}{fx_note}  "
+                    f"cost/share=${chunk.cost_per_share_usd:.4f}{fx_note}  "
                     f"held {years:.2f}y → {int(rate*100)}%"
                 )
         lines.append("")
@@ -345,9 +356,14 @@ def write_audit(
                  f"F203={form_2047.field_203}  F206={form_2047.field_206}  "
                  f"F207={form_2047.field_207}  F208={form_2047.field_208}")
     lines.append("")
-    lines.append("## Cross-checks")
-    lines.append("  1042-S Box 2 (gross income) should match Total gross USD.")
-    lines.append("  1042-S Box 7a (withholding) should match Total withholding USD.")
+    if interest.lines:
+        lines.append("## Interest")
+        lines.append(f"  2TR (form 2047 line 250): €{interest.field_250}")
+        lines.append(f"  Foreign tax withheld, already deducted, no credit: €{interest.withholding_eur:,.2f}")
+        lines.append("")
+    lines.append("## Cross-checks (one 1042-S per broker)")
+    for broker, gross, withheld in totals_per_broker(dividend_lines):
+        lines.append(f"  {broker}: Box 2 (gross income) ≈ ${gross:,.2f}, Box 7a (withholding) ≈ ${withheld:,.2f}")
     lines.append("")
     lines.append("## Caveats")
     if forms_unverified(year):

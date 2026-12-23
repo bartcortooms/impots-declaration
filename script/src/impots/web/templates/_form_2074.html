@@ -24,7 +24,7 @@
   </div>
 
   {% for sale in sales %}
-  <div class="titre-page" data-summary="{{ sale.cession_date.strftime('%d/%m/%Y') }} · {{ sale.plan }} · {{ sale.quantity | fmt_qty }} sh · gain {{ sale.gain_eur | fmt_int }} €">
+  <div class="titre-page" data-summary="{{ sale.cession_date.strftime('%d/%m/%Y') }} · {{ sale.label }} · {{ sale.quantity | fmt_qty }} sh · gain {{ sale.gain_eur | fmt_int }} €">
     <h3>Titre n° {{ loop.index }}</h3>
     <table class="cadre-5-table">
       <tr>

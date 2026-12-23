@@ -10,8 +10,8 @@ into the exact values to type into the online forms 2047, 2074, and
 
 ## What it does
 
-Given a broker's annual statement (PDF) and a sales report (CSV) for a
-given tax year, it produces:
+Given the annual exports of **Morgan Stanley at Work** and/or **Interactive
+Brokers** for a tax year, it produces:
 
 - A single self-contained **`declaration.html`** that mirrors each page of
   the online declaration with the right values pre-filled, plus per-field
@@ -26,10 +26,13 @@ France daily reference rates) and the durée-de-détention abattement
 
 ## Quick start
 
-1. Place your inputs in `personal-data/<year>/input/`:
+1. Download your broker's files ([where to find
+   them](docs/USER_GUIDE.md#1-download-the-files-from-your-broker)) into
+   `personal-data/<year>/input/`:
    ```
-   personal-data/<year>/input/<sales-report>.csv
-   personal-data/<year>/input/statement.pdf
+   statement.pdf          Morgan Stanley Account Summary
+   <sales-report>.csv     Morgan Stanley Activity Report
+   <any-name>.csv         IBKR activity statement, if you use IBKR
    ```
 2. From the `script/` directory, run the tool with the cutoff date for
    your acquisitions — i.e. a date you can confidently say is *after*
@@ -93,8 +96,8 @@ Built for:
   *abattement de droit commun pour durée de détention*
 
 Stock-acquisition era is configurable per run (see USER_GUIDE for the
-`--all-acquired-before` flag). Currently the parsers read one broker
-export format — see the USER_GUIDE for which one and how to extend.
+`--all-acquired-before` flag). See the USER_GUIDE for the supported
+broker exports and how to add one.
 
 ## Status
 

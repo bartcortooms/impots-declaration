@@ -54,16 +54,13 @@
 
   <div class="cross-checks">
     <h4>Vérifications croisées</h4>
+    {% for broker, gross, withheld in dividend_totals %}
     <div class="check-row ok">
       <span class="check-icon"></span>
-      <span class="check-label">1042-S Box 2 — Gross income</span>
-      <span class="check-detail">attendu ≈ {{ form_2047.total_gross_usd | fmt_money }} $</span>
+      <span class="check-label">1042-S {{ broker }} — Box 2 (gross income) et 7a (tax withheld)</span>
+      <span class="check-detail">attendu ≈ {{ gross | fmt_money }} $ et {{ withheld | fmt_money }} $</span>
     </div>
-    <div class="check-row ok">
-      <span class="check-icon"></span>
-      <span class="check-label">1042-S Box 7a — Federal tax withheld</span>
-      <span class="check-detail">attendu ≈ {{ form_2047.total_withholding_usd | fmt_money }} $</span>
-    </div>
+    {% endfor %}
     <div class="check-row ok">
       <span class="check-icon"></span>
       <span class="check-label">Total fiche 2074-ABT N08</span>
@@ -98,7 +95,7 @@
         {% for sale in sales %}
         <tr>
           <td>{{ sale.cession_date }}</td>
-          <td>{{ sale.plan }}</td>
+          <td>{{ sale.label }}</td>
           <td><code style="font-size: 0.85em;">{{ sale.order_number }}</code></td>
           <td class="num">{{ sale.quantity | fmt_qty }}</td>
           <td class="num">{{ sale.sell_price_usd_per_share | fmt_money }}</td>

@@ -8,14 +8,13 @@ The current parser is written against the Morgan Stanley StockPlan Connect
   which can start and continue on any page
 - to the last page: per-sale withdrawal blocks (gross proceeds, fees, net proceeds)
 
-Adapting to other brokers would mean replacing this module entirely with a
-parser for that broker's PDF / CSV / API shape.
+See ibkr.py for a second broker's parser.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -92,10 +91,21 @@ class DividendPayment:
     fund: str
     gross_usd: Decimal
     withholding_usd: Decimal
+    broker: str = "MSSB"
 
     @property
     def net_usd(self) -> Decimal:
         return self.gross_usd - self.withholding_usd
+
+
+@dataclass(frozen=True)
+class ShareTransfer:
+    """Shares moved to or from another broker. Not a sale: they keep their lots."""
+
+    date: date
+    fund: str
+    quantity: int | Decimal
+    cost_basis_usd: Decimal | None  # None when the statement doesn't give it
 
 
 @dataclass(frozen=True)
@@ -123,6 +133,7 @@ class Statement:
     sales: list[Sale]
     dividends: list[DividendPayment]
     withdrawals: list[WithdrawalBlock]
+    transfers: list[ShareTransfer] = field(default_factory=list)  # shares sent elsewhere
 
 
 def parse(pdf_path: Path | str) -> Statement:
@@ -132,6 +143,7 @@ def parse(pdf_path: Path | str) -> Statement:
         sales, dividends = _parse_activity(pdf.pages)
         _check_nothing_missed(pdf.pages, sales, dividends)
         withdrawals = _parse_withdrawal_blocks(pdf.pages)
+        transfers = _parse_transfers(pdf.pages)
     return Statement(
         period_start=period_start,
         period_end=period_end,
@@ -139,6 +151,7 @@ def parse(pdf_path: Path | str) -> Statement:
         sales=sales,
         dividends=dividends,
         withdrawals=withdrawals,
+        transfers=transfers,
     )
 
 
@@ -265,6 +278,29 @@ def _parse_activity(pages) -> tuple[list[Sale], list[DividendPayment]]:
 
     flush_pending()
     return sales, dividends
+
+
+def _parse_transfers(pages) -> list[ShareTransfer]:
+    """Shares sent to another broker. The cash fund also has 'Transfer out' rows,
+    for payments to the bank: they have an amount but no share count."""
+    transfers = []
+    fund: str | None = None
+    for row in _table_rows(pages, columns=8):
+        first = _clean(row[0])
+        if first.startswith("Fund:"):
+            fund = first.removeprefix("Fund:").strip()
+        elif _DATE_RE.match(first) and _clean(row[1]) == "Transfer out" and _parse_qty(row[4]):
+            if fund is None:
+                raise ValueError(f"Activity row before any 'Fund:' header: {row}")
+            transfers.append(
+                ShareTransfer(
+                    date=_parse_date(row[0]),
+                    fund=fund,
+                    quantity=as_quantity(abs(_parse_qty(row[4]))),
+                    cost_basis_usd=abs(_parse_money(row[6])),
+                )
+            )
+    return transfers
 
 
 _WITHDRAWAL_HEADER_RE = re.compile(r"^Withdrawal on (\w+ \d+, \d{4})$")
